@@ -11,6 +11,7 @@ import {
   Clock,
   Download,
   Files,
+  Folder,
   HelpCircle,
   Loader2,
   Pause,
@@ -137,6 +138,14 @@ export function SeriesDetail() {
               {s.metron_series_id ? ` · Metron #${s.metron_series_id}` : ""}
               {(s.issue_min || s.total_issues) ? ` · Issues #${s.issue_min || 1} → ${s.total_issues ? `#${s.total_issues}` : "∞"}` : ""}
             </p>
+
+            {s.folder && (
+              <div className="mb-3">
+                <span className="inline-flex max-w-full items-center gap-1.5 break-all rounded-md bg-muted px-2 py-1 font-mono text-xs text-muted-foreground">
+                  <Folder className="size-3.5 shrink-0" /> {s.folder}
+                </span>
+              </div>
+            )}
 
             {s.total_issues ? (
               <div className="mb-3 max-w-[380px]">

@@ -61,6 +61,7 @@ export interface IssuesData {
 
 export interface SeriesDetail extends Series {
   local_count: number
+  folder: string
 }
 
 export interface MetadataFields {

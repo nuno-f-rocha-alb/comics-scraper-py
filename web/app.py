@@ -1348,7 +1348,7 @@ def api_series_detail(series_id: int, db: Session = Depends(get_db)):
     s = db.query(Series).filter(Series.id == series_id).first()
     if not s:
         raise HTTPException(status_code=404)
-    return {**_series_dict(s, db), "local_count": _count_local_issues(s)}
+    return {**_series_dict(s, db), "local_count": _count_local_issues(s), "folder": _series_dir(s)}
 
 
 @app.get("/api/series/{series_id}/issues")
