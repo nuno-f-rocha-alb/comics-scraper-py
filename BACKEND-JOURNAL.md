@@ -316,6 +316,31 @@ downloaded. 403 is duck-typed off `exc.response.status_code` (no `main` import �
 at 3, CF WARNING logged; non-403 on 3 → all-but-3 installed, loop keeps going). CodeRabbit clean on the diff
 (8 findings, all pre-existing/out-of-diff — none in the changed hunks).
 
+## §11 — Convert .cbr→.cbz before library-facing CIX writes (`flow/partial-series-install`, Part B)
+
+comicapi *reads* RAR but can only *write* ComicInfo.xml into it via the proprietary `rar` binary (correctly
+absent from the image), so tagging/metadata-saving a library `.cbr` failed with `[Errno 2] … 'rar'`
+(observed: `Book of Cutter #001 (2025).cbr` — scanner "Failed to tag" + Metron save "Failed to write
+ComicInfo.xml"). The staging download path already converts; three **library-facing** paths didn't.
+
+New shared helper `util.ensure_cbz(path)`: `.cbr` → `convert_cbr_to_cbz` (which deletes the source only on a
+fully clean conversion) → returns the `.cbz`; `.cbz`/other → unchanged; **partial/failed conversion (source
+kept) → returns the original path** so the caller logs the same tag error rather than a fake success. Wired
+into: `api_rename_apply` (a `.cbr` source forces the real landing ext to `.cbz`, traversal `commonpath`
+guard + dst-exists check kept; `converted==dst` short-circuits to a no-op rename), `retag_directory`
+(convert before `tag_cbz_file`, mirroring `process_comics.py`), and `api_issue_metadata_save` (convert
+before `write_comicinfo`, response returns the `.cbz` filename). New `.cbz` files chown to PUID/PGID like the
+surrounding paths. Net: the library trends to all-`.cbz`; nothing writes CIX into a `.cbr`.
+
+**Gate:** 104 pytest (+4 — `test_ensure_cbz.py`: convert (rarfile mocked) / no-op-on-cbz / partial-keeps-cbr;
+`retag_directory`, `api_issue_metadata_save`, `api_rename_apply` each land a `.cbz` when handed a `.cbr`).
+CodeRabbit clean on the diff (same run as §10; no findings in the changed hunks).
+
+**Follow-up (deferred, out of scope):** staging orphans from past crashes self-heal (next run re-downloads;
+worker wipes staging on start) — no cleanup added. The 8 pre-existing CodeRabbit findings (docker-compose
+placeholder paths, `_recompute_pause_state` autoflush, `api_issue_download` dedupe norm, SPA catch-all doc)
+are untouched here.
+
 **Next:** nothing queued. Deferred: route getcomics **search** (`comic_search/`) through `cf_solver` if it
 starts getting gated; proxy rotation if a single egress IP gets banned.
 
