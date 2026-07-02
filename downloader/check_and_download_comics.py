@@ -36,6 +36,26 @@ def _record_job(series_id, issue_number, search_term, status, filename=None, err
         logging.warning("Failed to record download job: %s", exc)
 
 
+def _handle_download_error(series_id, issue_number, title, exc):
+    """Record + log a per-issue download failure and say how the loop should react.
+
+    Returns "break" for a Cloudflare 403 (mirror/series-wide → stop this series and
+    let the batch block install what already downloaded) or "continue" for a one-off
+    failure (a bad link shouldn't skip the rest of the series). 403 is duck-typed off
+    the exception's response so we don't import main (circular)."""
+    is_cf_403 = getattr(getattr(exc, "response", None), "status_code", None) == 403
+    _record_job(series_id, issue_number, title, "failed", error=str(exc))
+    if is_cf_403:
+        logging.warning(
+            "Cloudflare 403 at %s #%s — stopping this series; installing the "
+            "already-downloaded issues now and retrying the rest next run.",
+            title, issue_number,
+        )
+        return "break"
+    logging.warning("Download failed for %s #%s: %s — skipping this issue.", title, issue_number, exc)
+    return "continue"
+
+
 def check_and_download_comics(
     entry,
     available_comics,
@@ -178,16 +198,21 @@ def check_and_download_comics(
 
             if not any(comic_file_regex.match(f) for f in existing_annual_files):
                 logging.info(f"New annual found: {title}. Downloading...")
-                download_url = get_comic_download_url(comic_url)
-                if download_url:
-                    save_path = download_file(download_url, staging_dir(), annual_series_name, formatted_issue_number, entry[2])
-                    downloaded.append((annual_entry, save_path, issue_number, annuals_dir, title))
-                    # Job recorded "done" only after install succeeds (batch step below).
-                    # ponytail: in-run re-scan dropped — staged files aren't in the
-                    # dest until batch install; duplicate issue URLs per run aren't expected.
-                else:
-                    logging.warning(f"Download link not found for {title}.")
-                    _record_job(series_id, issue_number, title, "failed", error="Download link not found")
+                try:
+                    download_url = get_comic_download_url(comic_url)
+                    if download_url:
+                        save_path = download_file(download_url, staging_dir(), annual_series_name, formatted_issue_number, entry[2])
+                        downloaded.append((annual_entry, save_path, issue_number, annuals_dir, title))
+                        # Job recorded "done" only after install succeeds (batch step below).
+                        # ponytail: in-run re-scan dropped — staged files aren't in the
+                        # dest until batch install; duplicate issue URLs per run aren't expected.
+                    else:
+                        logging.warning(f"Download link not found for {title}.")
+                        _record_job(series_id, issue_number, title, "failed", error="Download link not found")
+                except Exception as exc:
+                    if _handle_download_error(series_id, issue_number, title, exc) == "break":
+                        break
+                    continue
                 time.sleep(1)
             else:
                 logging.info(f"{title} already exists locally in an alternate format.")
@@ -200,16 +225,21 @@ def check_and_download_comics(
 
             if not any(comic_file_regex.match(file) for file in existing_files):
                 logging.info(f"New comic found: {title}. Downloading...")
-                download_url = get_comic_download_url(comic_url)
-                if download_url:
-                    save_path = download_file(download_url, staging_dir(), entry[1], formatted_issue_number, entry[2])
-                    downloaded.append((entry, save_path, issue_number, local_dir, title))
-                    # Job recorded "done" only after install succeeds (batch step below).
-                    # ponytail: in-run re-scan dropped — staged files aren't in the
-                    # dest until batch install; duplicate issue URLs per run aren't expected.
-                else:
-                    logging.warning(f"Download link not found for {title}.")
-                    _record_job(series_id, issue_number, title, "failed", error="Download link not found")
+                try:
+                    download_url = get_comic_download_url(comic_url)
+                    if download_url:
+                        save_path = download_file(download_url, staging_dir(), entry[1], formatted_issue_number, entry[2])
+                        downloaded.append((entry, save_path, issue_number, local_dir, title))
+                        # Job recorded "done" only after install succeeds (batch step below).
+                        # ponytail: in-run re-scan dropped — staged files aren't in the
+                        # dest until batch install; duplicate issue URLs per run aren't expected.
+                    else:
+                        logging.warning(f"Download link not found for {title}.")
+                        _record_job(series_id, issue_number, title, "failed", error="Download link not found")
+                except Exception as exc:
+                    if _handle_download_error(series_id, issue_number, title, exc) == "break":
+                        break
+                    continue
                 time.sleep(1)
             else:
                 logging.info(f"{title} already exists locally in an alternate format.")
