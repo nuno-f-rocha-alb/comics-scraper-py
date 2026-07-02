@@ -313,3 +313,13 @@ starts getting gated; proxy rotation if a single egress IP gets banned.
 
 **Gate:** 96 pytest (host-root fix asserted in `test_clearance_cached_per_host_no_second_post`), CodeRabbit
 clean.
+
+**Live result (confirmed working).** After the swap, Byparr **solved comicfiles.ru's Turnstile → 200 OK
+from the datacenter IP with no proxy** — the host-root fix was essential (it hits `fs2.comicfiles.ru/`, not
+the `.cbr`). So the earlier "may not pass without a residential proxy" caveat held for FlareSolverr but
+**not** Byparr. Full chain works: getcomics page solve → mirror-root Turnstile solve → cookie+UA replay on
+the streaming download. `cf_clearance` is IP-bound but Byparr and the app share the Docker host's NAT egress,
+so the minted cookie is valid for the app's `requests` download (do NOT put only one of them behind a proxy).
+Remaining rough edge: Byparr's Playwright waits `networkidle`, and ad-heavy getcomics pages occasionally
+never idle → a 60s 500 on that page; our `solve()` swallows it (→ None → skip → **retry next run**), so it
+self-heals. `PROXY_URL` stays as the fallback lever if this datacenter IP's reputation later degrades.
