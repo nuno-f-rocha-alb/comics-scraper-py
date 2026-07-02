@@ -16,6 +16,7 @@ from comicapi.comicarchive import ComicArchive
 from config import COMICS_BASE_DIR, PUID, PGID
 from metadata.get_comic_metadata import get_comic_metadata
 from metadata.tag_cbz_file import tag_cbz_file
+from util import ensure_cbz
 import logging
 
 
@@ -82,6 +83,7 @@ def retag_directory(entry: tuple, directory: str, force: bool = False, dry_run: 
 
         metadata = get_comic_metadata(entry, issue_number)
         if metadata:
+            cbz_path = ensure_cbz(cbz_path)  # convert .cbr first — CIX can't be written into RAR
             tag_cbz_file(cbz_path, metadata)
             os.chown(cbz_path, PUID, PGID)
             tagged += 1
