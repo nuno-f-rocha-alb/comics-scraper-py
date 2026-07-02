@@ -21,7 +21,7 @@ from web.models import (
     AppSetting, DownloadJob, MetronCache, MetronIssueCache, MonitoredIssue,
     ReadingList, ReadingListItem, Series,
 )
-from util import norm_issue_number  # decimal-safe: '001'=='1'=='1.0' but '1.5'≠'1', never raises
+from util import norm_issue_number, ensure_cbz  # decimal-safe: '001'=='1'=='1.0' but '1.5'≠'1', never raises
 
 COMICS_BASE_DIR = os.getenv("COMICS_BASE_DIR", "/app/comics")
 
@@ -1592,6 +1592,11 @@ def api_issue_metadata_save(series_id: int, issue_num: str, payload: dict, db: S
     cbz = _find_issue_file(s, issue_num)
     if not cbz:
         raise HTTPException(status_code=404, detail="Local file not found.")
+    src = cbz
+    cbz = ensure_cbz(cbz)  # a pre-B2/B3 library .cbr must become .cbz before CIX write
+    if cbz != src:
+        from config import PUID, PGID
+        os.chown(cbz, PUID, PGID)
     fields = {k: str(payload.get(k) or "").strip() for k in EDITOR_FIELDS}
     try:
         ok = write_comicinfo(cbz, fields)
@@ -1600,7 +1605,7 @@ def api_issue_metadata_save(series_id: int, issue_num: str, payload: dict, db: S
         raise HTTPException(status_code=500, detail=f"Save failed: {exc}")
     if not ok:
         raise HTTPException(status_code=500, detail="Save returned failure.")
-    return {"ok": True}
+    return {"ok": True, "filename": os.path.basename(cbz)}
 
 
 @app.get("/api/series/{series_id}/series-xml")
@@ -1680,6 +1685,10 @@ def api_rename_apply(series_id: int, payload: dict, db: Session = Depends(get_db
             continue
         src = os.path.join(folder, current)
         dst = os.path.join(folder, expected)
+        # A .cbr source is converted to .cbz (CIX can't be written into RAR), so the
+        # real landing name always ends .cbz regardless of the requested extension.
+        if src.lower().endswith(".cbr"):
+            dst = os.path.splitext(dst)[0] + ".cbz"
         try:
             # commonpath raises ValueError on Windows for cross-drive paths
             escapes = (
@@ -1689,11 +1698,20 @@ def api_rename_apply(series_id: int, payload: dict, db: Session = Depends(get_db
             if escapes:
                 log.warning("Rename: path escapes comics dir: %s -> %s", src, dst)
                 errors += 1
-            elif not os.path.exists(src) or os.path.exists(dst):
+            elif not os.path.exists(src):
                 errors += 1
             else:
-                os.rename(src, dst)
-                renamed += 1
+                converted = ensure_cbz(src)      # .cbr → .cbz; no-op (returns src) for .cbz
+                if converted != src:
+                    from config import PUID, PGID
+                    os.chown(converted, PUID, PGID)
+                if os.path.abspath(converted) == os.path.abspath(dst):
+                    renamed += 1                 # conversion already produced the target name
+                elif os.path.exists(dst):
+                    errors += 1                  # don't overwrite an existing file
+                else:
+                    os.rename(converted, dst)
+                    renamed += 1
         except (OSError, ValueError) as exc:
             log.error("Rename error: %s", exc)
             errors += 1

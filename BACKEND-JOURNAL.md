@@ -296,6 +296,51 @@ Key correctness note: CF `cf_clearance` is host-scoped **and** UA-bound, so `dow
 solution parse (HTML/cookies/UA), per-host cache skips a 2nd POST, POST-raises→None-one-WARNING,
 non-ok-status→None), CodeRabbit clean (0 findings, code + compose infra).
 
+## §10 — Install already-downloaded issues when a later one fails (`flow/partial-series-install`, Part A)
+
+`check_and_download_comics` downloads every new issue into a `downloaded` list, then tag+installs them in a
+**batch block that only runs after the loop finishes**. When one issue's `get_comic_download_url` /
+`download_file` raised (a CF 403 at `raise_for_status`, a network blip), the exception propagated out of the
+loop, past the batch block, to `run_scraper`'s per-series `except` — orphaning every issue already staged in
+`comics/.downloads` (observed: House of Slaughter #1–13 staged, #14 hit a CF 403, #1–13 left untagged).
+
+Fix: wrap the per-issue download attempt in both branches (annual + regular). New module helper
+`_handle_download_error(series_id, issue_number, title, exc)` records a failed `DownloadJob` and returns
+`"break"` for a **Cloudflare 403** (mirror/series-wide → stop this series, one WARNING naming CF + that the
+staged issues install now and the rest retry next run) or `"continue"` for a one-off failure (a bad link
+shouldn't skip the rest). The loop then always reaches the existing batch block, which installs whatever
+downloaded. 403 is duck-typed off `exc.response.status_code` (no `main` import — circular; same shape as
+§8's `_is_http_403`). §8's `run_scraper` 403 handler is untouched (fallback for other 403 sources).
+
+**Gate:** 100 pytest (+2 — `test_partial_install.py`: CF-403 on issue 3 of 5 → #1/#2 installed, loop stops
+at 3, CF WARNING logged; non-403 on 3 → all-but-3 installed, loop keeps going). CodeRabbit clean on the diff
+(8 findings, all pre-existing/out-of-diff — none in the changed hunks).
+
+## §11 — Convert .cbr→.cbz before library-facing CIX writes (`flow/partial-series-install`, Part B)
+
+comicapi *reads* RAR but can only *write* ComicInfo.xml into it via the proprietary `rar` binary (correctly
+absent from the image), so tagging/metadata-saving a library `.cbr` failed with `[Errno 2] … 'rar'`
+(observed: `Book of Cutter #001 (2025).cbr` — scanner "Failed to tag" + Metron save "Failed to write
+ComicInfo.xml"). The staging download path already converts; three **library-facing** paths didn't.
+
+New shared helper `util.ensure_cbz(path)`: `.cbr` → `convert_cbr_to_cbz` (which deletes the source only on a
+fully clean conversion) → returns the `.cbz`; `.cbz`/other → unchanged; **partial/failed conversion (source
+kept) → returns the original path** so the caller logs the same tag error rather than a fake success. Wired
+into: `api_rename_apply` (a `.cbr` source forces the real landing ext to `.cbz`, traversal `commonpath`
+guard + dst-exists check kept; `converted==dst` short-circuits to a no-op rename), `retag_directory`
+(convert before `tag_cbz_file`, mirroring `process_comics.py`), and `api_issue_metadata_save` (convert
+before `write_comicinfo`, response returns the `.cbz` filename). New `.cbz` files chown to PUID/PGID like the
+surrounding paths. Net: the library trends to all-`.cbz`; nothing writes CIX into a `.cbr`.
+
+**Gate:** 104 pytest (+4 — `test_ensure_cbz.py`: convert (rarfile mocked) / no-op-on-cbz / partial-keeps-cbr;
+`retag_directory`, `api_issue_metadata_save`, `api_rename_apply` each land a `.cbz` when handed a `.cbr`).
+CodeRabbit clean on the diff (same run as §10; no findings in the changed hunks).
+
+**Follow-up (deferred, out of scope):** staging orphans from past crashes self-heal (next run re-downloads;
+worker wipes staging on start) — no cleanup added. The 8 pre-existing CodeRabbit findings (docker-compose
+placeholder paths, `_recompute_pause_state` autoflush, `api_issue_download` dedupe norm, SPA catch-all doc)
+are untouched here.
+
 **Next:** nothing queued. Deferred: route getcomics **search** (`comic_search/`) through `cf_solver` if it
 starts getting gated; proxy rotation if a single egress IP gets banned.
 

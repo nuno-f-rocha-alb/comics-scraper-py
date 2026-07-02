@@ -89,6 +89,22 @@ def convert_cbr_to_cbz(cbr_path):
     return cbz_path
 
 
+def ensure_cbz(path):
+    """Return a .cbz path for `path`, converting a .cbr in place if needed.
+
+    comicapi can read RAR but can only *write* ComicInfo.xml into it via the
+    proprietary `rar` binary (not in the image), so any library-facing tag/save
+    must operate on a .cbz. Non-.cbr paths pass through unchanged. On a failed or
+    partial conversion the .cbr is kept (convert_cbr_to_cbz only deletes the source
+    on a clean run), so we return the original path — no worse than today, the
+    caller then logs the same tag error rather than a fake success."""
+    if not path.lower().endswith(".cbr"):
+        return path
+    cbz = convert_cbr_to_cbz(path)
+    # clean conversion removes the source .cbr; if it's still there it was partial.
+    return cbz if not os.path.exists(path) else path
+
+
 def extract_year_from_comic_title(title):
     """Extracts the release year from the comic title if available, defaults to 'Unknown' otherwise."""
 
