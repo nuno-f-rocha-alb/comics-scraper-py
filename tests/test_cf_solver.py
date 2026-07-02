@@ -96,12 +96,14 @@ def test_clearance_cached_per_host_no_second_post(monkeypatch):
     post = FakePost(json_data=_ok_response())
     monkeypatch.setattr(cf.requests, "post", post)
 
-    cookies, ua = cf.clearance_for("https://getcomics.org/x")
+    cookies, ua = cf.clearance_for("https://fs2.comicfiles.ru/big%20file.cbr")
     assert cookies == {"cf_clearance": "abc", "other": "1"}
     assert ua == "Mozilla/5.0 FS"
+    # Solves the host root, never the binary file URL (browser can't render a .cbr).
+    assert post.calls[0]["json"]["url"] == "https://fs2.comicfiles.ru/"
 
     # Second lookup on the same host is served from cache — no new POST.
-    cf.clearance_for("https://getcomics.org/y")
+    cf.clearance_for("https://fs2.comicfiles.ru/other.cbr")
     assert len(post.calls) == 1
 
 

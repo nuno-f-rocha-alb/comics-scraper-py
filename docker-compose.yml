@@ -21,9 +21,12 @@ services:
       # left empty the push route 400s and the UI hides the button.
       - KOMGA_URL=${KOMGA_URL:-}
       - KOMGA_API_KEY=${KOMGA_API_KEY:-}
-      # Cloudflare "are you human" solver. Points at the flaresolverr sidecar below.
-      - FLARESOLVERR_URL=http://flaresolverr:8191
+      # Cloudflare "are you human" solver. Points at the byparr sidecar below
+      # (FlareSolverr-compatible /v1 API; the env var name is kept for continuity).
+      - FLARESOLVERR_URL=http://byparr:8191
       # Optional upstream proxy for the solver (single endpoint, no rotation).
+      # NOTE: modern CF managed/Turnstile challenges (e.g. comicfiles.ru) usually
+      # only pass from a residential/mobile IP — set this once you have one.
       # - PROXY_URL=http://user:pass@host:port
     ports:
       - "8000:8000"
@@ -32,14 +35,18 @@ services:
       - /path/on/your/system/logs:/app/logs
       - /path/on/your/system/cache:/app/cache     # search_cache.json + comics.db live here
     depends_on:
-      - flaresolverr
+      - byparr
     restart: unless-stopped
 
-  flaresolverr:
-    image: ghcr.io/flaresolverr/flaresolverr:latest
-    container_name: flaresolverr
+  # Byparr — nodriver-based CF solver, drop-in FlareSolverr /v1 replacement with
+  # better modern-Turnstile success. Swap back to ghcr.io/flaresolverr/flaresolverr
+  # if preferred (same API + port). Browser needs a big /dev/shm.
+  byparr:
+    image: ghcr.io/thephaseless/byparr:latest
+    container_name: byparr
     environment:
       - TZ=Etc/UTC
     ports:
       - "8191:8191"
+    shm_size: 2gb
     restart: unless-stopped
