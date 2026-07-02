@@ -298,3 +298,18 @@ non-ok-status→None), CodeRabbit clean (0 findings, code + compose infra).
 
 **Next:** nothing queued. Deferred: route getcomics **search** (`comic_search/`) through `cf_solver` if it
 starts getting gated; proxy rotation if a single egress IP gets banned.
+
+**Follow-up (live-test findings).** First real run surfaced two things:
+1. **`clearance_for` was solving the full binary file URL** (`…/House of Slaughter 014.cbr`) — a headless
+   browser can't render a 50 MB `.cbr`. Fixed to solve the **host root** (`scheme://netloc/`); `cf_clearance`
+   is host-scoped so the cookie is identical and the solver gets normal HTML.
+2. **FlareSolverr timed out (60s → 500) on comicfiles.ru's managed "Just a moment…" Turnstile.** Root cause
+   is environmental, not code: CF hard-challenges the container's **datacenter IP** and FlareSolverr is weak
+   on modern Turnstile. Swapped the sidecar to **Byparr** (`ghcr.io/thephaseless/byparr`, nodriver-based,
+   same FlareSolverr `/v1` API → zero app-code change; `FLARESOLVERR_URL` now points at `byparr:8191`,
+   `shm_size: 2gb`). **Honest ceiling:** without a residential/mobile proxy, even Byparr may not pass
+   Turnstile from a datacenter IP — `PROXY_URL` stays wired + documented for when one is available. Runtime
+   verification against the live gated mirror is therefore deploy-and-IP-dependent, not assertable in CI.
+
+**Gate:** 96 pytest (host-root fix asserted in `test_clearance_cached_per_host_no_second_post`), CodeRabbit
+clean.

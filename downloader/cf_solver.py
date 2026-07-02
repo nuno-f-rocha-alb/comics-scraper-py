@@ -64,7 +64,11 @@ def clearance_for(url):
         return None, None
     cached = _clearance.get(_host(url))
     if cached is None:
-        solve(url)
+        # Solve the host root, not the (possibly 50 MB binary) file URL — a headless
+        # browser can't render a .cbr, and cf_clearance is host-scoped so the root
+        # HTML mints the same cookie.
+        parsed = urlparse(url)
+        solve(f"{parsed.scheme}://{parsed.netloc}/")
         cached = _clearance.get(_host(url))
     if cached:
         return cached["cookies"], cached["ua"]
