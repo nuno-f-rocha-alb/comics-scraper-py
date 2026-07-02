@@ -296,6 +296,26 @@ Key correctness note: CF `cf_clearance` is host-scoped **and** UA-bound, so `dow
 solution parse (HTML/cookies/UA), per-host cache skips a 2nd POST, POST-raises→None-one-WARNING,
 non-ok-status→None), CodeRabbit clean (0 findings, code + compose infra).
 
+## §10 — Install already-downloaded issues when a later one fails (`flow/partial-series-install`, Part A)
+
+`check_and_download_comics` downloads every new issue into a `downloaded` list, then tag+installs them in a
+**batch block that only runs after the loop finishes**. When one issue's `get_comic_download_url` /
+`download_file` raised (a CF 403 at `raise_for_status`, a network blip), the exception propagated out of the
+loop, past the batch block, to `run_scraper`'s per-series `except` — orphaning every issue already staged in
+`comics/.downloads` (observed: House of Slaughter #1–13 staged, #14 hit a CF 403, #1–13 left untagged).
+
+Fix: wrap the per-issue download attempt in both branches (annual + regular). New module helper
+`_handle_download_error(series_id, issue_number, title, exc)` records a failed `DownloadJob` and returns
+`"break"` for a **Cloudflare 403** (mirror/series-wide → stop this series, one WARNING naming CF + that the
+staged issues install now and the rest retry next run) or `"continue"` for a one-off failure (a bad link
+shouldn't skip the rest). The loop then always reaches the existing batch block, which installs whatever
+downloaded. 403 is duck-typed off `exc.response.status_code` (no `main` import — circular; same shape as
+§8's `_is_http_403`). §8's `run_scraper` 403 handler is untouched (fallback for other 403 sources).
+
+**Gate:** 100 pytest (+2 — `test_partial_install.py`: CF-403 on issue 3 of 5 → #1/#2 installed, loop stops
+at 3, CF WARNING logged; non-403 on 3 → all-but-3 installed, loop keeps going). CodeRabbit clean on the diff
+(8 findings, all pre-existing/out-of-diff — none in the changed hunks).
+
 **Next:** nothing queued. Deferred: route getcomics **search** (`comic_search/`) through `cf_solver` if it
 starts getting gated; proxy rotation if a single egress IP gets banned.
 
