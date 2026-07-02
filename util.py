@@ -66,6 +66,13 @@ def convert_cbr_to_cbz(cbr_path):
     with rarfile.RarFile(cbr_path) as rar:
         with zipfile.ZipFile(cbz_path, "w") as cbz:
             for file_info in rar.infolist():
+                # Directory entries carry no data — rar.open() on them raises
+                # "Directory does not have any data". They're implied by the file
+                # paths, so skip them; otherwise a single folder entry counts as a
+                # failed conversion and the .cbr is kept forever (orphaning staging).
+                is_dir = file_info.is_dir() if hasattr(file_info, "is_dir") else file_info.filename.endswith("/")
+                if is_dir:
+                    continue
                 try:
                     with rar.open(file_info) as file:
                         cbz.writestr(file_info.filename, file.read())

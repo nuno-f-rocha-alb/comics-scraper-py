@@ -23,9 +23,13 @@ class _FakeFile:
 
 
 class _Entry:
-    def __init__(self, name, fail=False):
+    def __init__(self, name, fail=False, is_dir=False):
         self.filename = name
         self.fail = fail
+        self._is_dir = is_dir
+
+    def is_dir(self):
+        return self._is_dir
 
 
 class _FakeRar:
@@ -69,3 +73,13 @@ def test_partial_conversion_keeps_source(monkeypatch, cbr):
     _patch_rar(monkeypatch, [_Entry("01.jpg"), _Entry("02.jpg", fail=True)])
     util.convert_cbr_to_cbz(cbr)
     assert os.path.exists(cbr)            # partial → original preserved
+
+
+def test_directory_entry_skipped_not_a_failure(monkeypatch, cbr):
+    # A folder entry inside the RAR carries no data — rar.open() would raise.
+    # It must be skipped, not counted as a failed page, else the .cbr is kept
+    # forever (the real-world "31 ok, 1 failed" bug on Mephisto-Empire rips).
+    _patch_rar(monkeypatch, [_Entry("HoS/", is_dir=True), _Entry("HoS/01.jpg"), _Entry("HoS/02.jpg")])
+    cbz = util.convert_cbr_to_cbz(cbr)
+    assert os.path.isfile(cbz)
+    assert not os.path.exists(cbr)        # clean (dir skipped) → source removed
