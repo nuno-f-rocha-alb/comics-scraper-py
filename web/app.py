@@ -1702,6 +1702,13 @@ def api_rename_apply(series_id: int, payload: dict, db: Session = Depends(get_db
                 errors += 1
             else:
                 converted = ensure_cbz(src)      # .cbr → .cbz; no-op (returns src) for .cbz
+                if converted.lower().endswith(".cbr"):
+                    # ensure_cbz kept the .cbr (failed/partial conversion). dst was
+                    # forced to .cbz, so renaming now would relabel a RAR as .cbz —
+                    # treat as an error instead of a false success.
+                    log.warning("Rename: cbr→cbz conversion failed for %s — skipping.", src)
+                    errors += 1
+                    continue
                 if converted != src:
                     from config import PUID, PGID
                     os.chown(converted, PUID, PGID)

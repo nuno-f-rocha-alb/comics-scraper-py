@@ -133,3 +133,27 @@ def test_rename_apply_lands_cbz_for_cbr(monkeypatch, db, client, comic_file):
     assert r.json() == {"renamed": 1, "errors": 0}
     assert os.path.isfile(os.path.join(folder, "Cutter Rename #001 (2024).cbz"))
     assert not os.path.exists(os.path.join(folder, "Cutter Rename #01 (2024).cbr"))
+
+
+def test_rename_apply_failed_conversion_is_error_not_relabel(monkeypatch, db, client, comic_file):
+    # ensure_cbz returns the original .cbr when conversion fails/partial. The rename
+    # must NOT relabel the RAR as .cbz and must NOT report success.
+    def _fake_fail(path):
+        return os.path.splitext(path)[0] + ".cbz"  # claims a .cbz but never creates it, keeps .cbr
+
+    monkeypatch.setattr(util, "convert_cbr_to_cbz", _fake_fail)
+    monkeypatch.setattr(os, "chown", lambda *a, **k: None)
+
+    s = _series(db, "Cutter Broken", 2021)
+    path = comic_file(s, "Cutter Broken #01 (2021).cbr")
+    folder = os.path.dirname(path)
+
+    r = client.post(f"/api/series/{s.id}/rename-apply", json={"renames": [{
+        "folder": folder,
+        "current": "Cutter Broken #01 (2021).cbr",
+        "expected": "Cutter Broken #001 (2021).cbr",
+    }]})
+    assert r.status_code == 200
+    assert r.json() == {"renamed": 0, "errors": 1}
+    assert os.path.exists(os.path.join(folder, "Cutter Broken #01 (2021).cbr"))       # RAR untouched
+    assert not os.path.exists(os.path.join(folder, "Cutter Broken #001 (2021).cbz"))  # not relabelled
