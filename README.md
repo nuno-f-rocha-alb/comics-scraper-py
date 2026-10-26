@@ -102,16 +102,6 @@ The scraper runs immediately on container start and then on schedule.
 
 A Metron account is free. A ComicVine API key is only necessary for series not covered by Metron.
 
-## Migrating from `series_list.txt`
-
-If you used the original file-based version:
-
-```bash
-docker exec -it comics-scraper-py python migrate_series_list.py
-```
-
-This imports all entries from `series_list.txt` into the SQLite database. The file is no longer read by the scraper after migration.
-
 ## Requirements
 
 - Docker + Docker Compose

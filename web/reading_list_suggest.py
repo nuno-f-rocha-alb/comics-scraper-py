@@ -8,7 +8,8 @@ status). Manual trigger only.
 import logging
 import threading
 from datetime import datetime, timezone
-from decimal import Decimal, InvalidOperation
+
+from util import norm_issue_number as _norm  # '001' == '1', '1.5' stays distinct
 
 log = logging.getLogger(__name__)
 
@@ -21,15 +22,6 @@ _last_error: str | None = None
 _progress: dict = {"current": "", "done": 0, "total": 0}
 _last_result: dict = {"scanned": 0, "kept": 0}
 
-
-def _norm(n) -> str:
-    """'001' == '1', but keep '1.5' distinct (decimal issues must not collide)."""
-    raw = str(n or "").strip()
-    try:
-        value = Decimal(raw)
-    except (InvalidOperation, ValueError, TypeError):
-        return raw
-    return str(int(value)) if value == value.to_integral_value() else format(value.normalize(), "f")
 
 
 def compute_coverage(items: list[dict], owned_map: dict[tuple, set]) -> tuple[int, int]:

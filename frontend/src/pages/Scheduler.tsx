@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react"
+import { useState } from "react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 import { AlertTriangle, Check, CheckCircle2, ExternalLink, Loader2, Play } from "lucide-react"
@@ -27,16 +27,15 @@ export function Scheduler() {
   const [mode, setMode] = useState<"interval" | "cron">("interval")
   const [interval, setIntervalVal] = useState("24")
   const [cron, setCron] = useState("0 3 * * *")
-  // Seed form once from server config.
+  // Seed form once from server config — adjusted during render (React's
+  // "storing information from previous renders" pattern), not in an effect.
   const [seeded, setSeeded] = useState(false)
-  useEffect(() => {
-    if (s && !seeded) {
-      setMode(s.mode)
-      if (s.mode === "interval") setIntervalVal(s.value)
-      else setCron(s.value)
-      setSeeded(true)
-    }
-  }, [s, seeded])
+  if (s && !seeded) {
+    setSeeded(true)
+    setMode(s.mode)
+    if (s.mode === "interval") setIntervalVal(s.value)
+    else setCron(s.value)
+  }
 
   const run = () =>
     runSchedulerNow()

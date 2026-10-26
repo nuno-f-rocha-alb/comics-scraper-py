@@ -368,3 +368,86 @@ so the minted cookie is valid for the app's `requests` download (do NOT put only
 Remaining rough edge: Byparr's Playwright waits `networkidle`, and ad-heavy getcomics pages occasionally
 never idle → a 60s 500 on that page; our `solve()` swallows it (→ None → skip → **retry next run**), so it
 self-heals. `PROXY_URL` stays as the fallback lever if this datacenter IP's reputation later degrades.
+
+## §12 — code-revamp U1: backend correctness (`flow/code-revamp`, spec `specs/code-revamp.md`)
+
+Whole-repo review (Opus 5.5 pass) → ranked findings → user-pinned decisions → test-first fixes.
+
+**Monitoring is now per type** (user decision): `web.models.monitored_sets(db, sid) -> (regular|None, annual|None)`,
+normalised; `None` = no rows of that type = monitor all of it. Root cause of the drift: four readers each
+had their own rule — the scraper treated *any* row as selective for both types (an annual-only selection
+silently stopped every regular download), RSS looked at regular rows only, pause logic per type, the SPA
+used a global `has_monitoring`. All four (+ reading-list status) now call the one helper.
+
+**Fixes:** series delete (single + bulk, `_delete_series`) removes MonitoredIssue + DownloadJob rows and
+nulls ReadingListItem.series_id — SQLite reuses a deleted max rowid, so a new series inherited stale
+monitoring/jobs (RSS dedup then skipped its issues); `_recompute_pause_state` flushes first (session is
+autoflush=False — toggling a monitor read the *old* rows); reading-list add no longer inserts rows into a
+monitor-all series (a first row narrowed it to just the list's issues) and pauses a series it created with
+no selected items; worker search + scraper monitor check + manual-download dedup use `norm_issue_number`
+(a `#1.5` post satisfied a request for `#1`; monitored `#1.5` never downloaded); a partial cbr→cbz
+conversion now fails the install instead of shipping a `.cbz` with missing pages; year-less series no
+longer crash the scraper; scanner import moved inside its try (flag could stick forever); Metron add-series
+search is API-first (cache-first hid any series not already cached), cache only on error; `bulk/refresh`
+is non-blocking (`rate_limited` in the response); Metron series-detail memo expires after 6h (Count tag
+froze at container start); the worker loop survives an unexpected `_process` exception (one bad commit
+used to kill the only worker thread).
+
+**Gate:** 130 pytest (+19, `tests/test_revamp_correctness.py`), `npm run build` ✅, /code-review high: 4
+findings → 3 fixed, 1 skipped (an in-flight job row survives its series' delete — rare, cancelled anyway).
+
+## §13 — code-revamp U2: CI gate, Dockerfile, deps
+
+- **CI ran no tests before publishing `:latest`.** New `test` job (build `Dockerfile.test`, run pytest) and
+  `build-and-push` now `needs: test` — a red main can't reach the running stack.
+- **Dockerfile:** `requirements.txt` + `pip install` before `COPY . .` (a code-only change no longer
+  reinstalls every dep); apt in one layer with list cleanup; dropped `RUN pwd`/`ls`/`chmod`/`rm` noise and
+  the stale "base=/app/" comment.
+- **Deps:** removed unused `jinja2` + `python-multipart` (Jinja UI retired in §15 of the SPA journal; no
+  Form/File routes). FastAPI 0.115.12 → 0.162.0, pulling Starlette 0.46 → 1.10 (old pin was exposed to the
+  FileResponse Range-header DoS, CVE-2025-62727; we serve logs + the SPA via FileResponse). App uses
+  `lifespan`, no removed Starlette APIs.
+
+**Gate:** 130 pytest on the new pins; prod image built and run live — `/health` ok, SPA shell at `/` and
+`/series`, unmatched `/api/*` → 404, overview JSON, no errors in the log. /code-review high: 2 low
+(deferred: CI layer cache, pre-existing `apt upgrade`).
+
+## §14 — code-revamp U3: frontend hygiene
+
+`npm update` within ranges (react-router 7.18.4, zod 4.6.7, vite 8.3, react 19.3, …) → `npm audit
+--omit=dev` 0 (was 3 high: react-router RSC CSRF — RSC unused here; zod oversized-collection DoS).
+`npm run lint` 12 problems → 0: ternary-as-statement toggles → if/else; Scheduler form seeding moved from
+a setState-in-effect to the during-render "previous value" pattern; Series add/edit verify reads
+`getValues()` (not `watch()`, which defeats the React Compiler's memoisation) — it's a click handler that
+needs the current value anyway; `allSeries` memoised (new `[]` each render re-ran two memos); Logs
+auto-scroll keyed on `stream.data`; fast-refresh rule off for shadcn primitives + confirm.tsx (they export
+variants/hooks by design). Dev tooling: `API_PORT` env (vite proxy + mock_api.py) because 8000 is held by
+another local stack; `.claude/launch.json` uses 8011.
+
+**Gate:** lint 0 · build ✅ · audit 0 · live against the mock: series detail shows per-type monitoring
+(regular 1–3 monitored, annual monitor-all), scheduler seeds "24", series/reading-lists/logs/edit/add
+render; only 404 is `/api/metron/refresh/status` (not in the mock). /code-review: 0 findings.
+
+## §15 — code-revamp U4: cleanup + docs
+
+Deleted the txt-era tools (user decision): `process_comics.py`, `migrate_series_list.py`,
+`comic_search/read_series_list.py`, `series_list.txt`, `config.SERIES_FILE_PATH`/`CURRENT_DATE` (nothing
+imported them; README migration section removed). One issue-number normaliser: komga `_norm_num`,
+suggest `_norm` and app `_norm_issue_num` were copies of `util.norm_issue_number` → aliases/imports; the
+RSS name index uses `util.strip_year_suffix` instead of its own regex. Jinja leftovers gone (`_monitor_btn`
+HTMX builder, "Jinja page" docstrings, `_get/_set_log_setting` aliases, 4+-line blank gaps). Log cleanup:
+one `_cleanup_old_logs` shared by the route and the scheduler's startup sweep — the route compared a
+relative listdir path to the handler's absolute `baseFilename` (never equal; the active log was only safe
+because its mtime is always fresh), now `realpath` both sides. `datetime.utcnow()` → `_utcnow()` (naive UTC,
+what the columns store). Scanner's unused `tagged_total/skipped_total` dropped. CLAUDE.md: stale Jinja
+routes/templates/phases replaced, nightly scope corrected (all series, not `only_active`), per-type
+monitoring + API-first search + CI gate + `API_PORT` documented.
+
+**Gate:** 131 pytest (+1: cleanup spares the active log via abs/rel paths), pyflakes clean (only the
+intentional `init_db` model imports / config side-effect import), /code-review: 0 findings.
+
+**§14 follow-up (caught at landing):** `npm update` wrote a lockfile `npm ci` rejects (nested `ajv` 6 vs 8
+dedupe) — invisible to `npm run build`/lint on the host, fatal for the Docker build. Resynced with
+`npm install`; the full prod image now builds and runs (scheduler starts all 4 jobs). Lesson: after any
+dependency change, gate on `docker build`, not just the host build.
+- Wiki: 'Visão geral e operação' + 'Estado, pendentes e lições' (book Comics Scraper) updated 2026-10-26.

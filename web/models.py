@@ -4,11 +4,6 @@ from sqlalchemy.orm import Mapped, mapped_column
 from web.database import Base
 
 
-
-
-
-
-
 class Series(Base):
     __tablename__ = "series"
     __table_args__ = (UniqueConstraint("publisher", "series_name", "year", name="uq_series"),)
@@ -95,6 +90,21 @@ class MonitoredIssue(Base):
     series_id: Mapped[int] = mapped_column(Integer, nullable=False, index=True)
     issue_number: Mapped[str] = mapped_column(String, nullable=False)
     issue_type: Mapped[str] = mapped_column(String, nullable=False, default="regular", server_default="regular")
+
+
+def monitored_sets(db, series_id: int) -> tuple[set[str] | None, set[str] | None]:
+    """(regular, annual) monitored issue numbers, normalised. Per type: None = no
+    rows of that type = monitor all of it. The one rule the scraper, RSS poll,
+    pause logic and reading lists share."""
+    from util import norm_issue_number
+    rows = (
+        db.query(MonitoredIssue.issue_number, MonitoredIssue.issue_type)
+        .filter(MonitoredIssue.series_id == series_id)
+        .all()
+    )
+    regular = {norm_issue_number(n) for n, t in rows if t == "regular"}
+    annual = {norm_issue_number(n) for n, t in rows if t == "annual"}
+    return regular or None, annual or None
 
 
 class DownloadJob(Base):

@@ -8,7 +8,22 @@ on:
   workflow_dispatch:
 
 jobs:
+  # The backend test suite gates the publish: a red main never becomes :latest.
+  # Same prod-faithful image the local harness uses (Dockerfile.test).
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Build test image
+        run: docker build -f Dockerfile.test -t comics-test .
+
+      - name: Run pytest
+        run: docker run --rm -v "$PWD":/app -w /app comics-test pytest -q
+
   build-and-push:
+    needs: test
     runs-on: ubuntu-latest
 
     steps:

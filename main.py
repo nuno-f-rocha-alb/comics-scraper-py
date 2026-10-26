@@ -17,7 +17,7 @@ def _is_http_403(exc: Exception) -> bool:
 
 def _load_series() -> list[tuple]:
     from web.database import SessionLocal, init_db
-    from web.models import MonitoredIssue, Series
+    from web.models import Series, monitored_sets
 
     init_db()
     with SessionLocal() as db:
@@ -29,21 +29,15 @@ def _load_series() -> list[tuple]:
         )
         result = []
         for r in rows:
-            monitored = (
-                db.query(MonitoredIssue)
-                .filter(MonitoredIssue.series_id == r.id)
-                .all()
-            )
-            if monitored:
-                monitored_regular = frozenset(m.issue_number for m in monitored if m.issue_type == "regular")
-                monitored_annual  = frozenset(m.issue_number for m in monitored if m.issue_type == "annual")
-            else:
-                monitored_regular = None
-                monitored_annual  = None
-            result.append((r.id, r.to_scraper_tuple(), monitored_regular, monitored_annual))
+            regular, annual = monitored_sets(db, r.id)
+            result.append((
+                r.id, r.to_scraper_tuple(),
+                frozenset(regular) if regular is not None else None,
+                frozenset(annual) if annual is not None else None,
+            ))
 
     if not result:
-        logging.warning("No series found in DB. Run migrate_series_list.py first.")
+        logging.warning("No enabled series in the DB — add one in the web UI.")
     return result
 
 

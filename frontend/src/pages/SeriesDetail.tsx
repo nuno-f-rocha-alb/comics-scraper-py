@@ -90,13 +90,26 @@ export function SeriesDetail() {
   const pct = s.total_issues ? Math.min((s.local_count / s.total_issues) * 100, 100) : 0
   const d = issues.data
 
+  // Per type: no rows of a type = every issue of that type is monitored (same rule
+  // as the backend's monitored_sets). Numbers compare normalised ('001' == '1').
+  const normNum = (n: string | number) => {
+    const x = String(n).trim() === "" ? NaN : Number(n)
+    return Number.isFinite(x) ? String(x) : String(n).trim()
+  }
   const monitoredSet = (t: IssueType) =>
-    new Set(t === "annual" ? d?.monitored_annual ?? [] : d?.monitored_regular ?? [])
-  const isMonitored = (i: Issue, t: IssueType) =>
-    !d?.has_monitoring || monitoredSet(t).has(String(i.number))
+    new Set((t === "annual" ? d?.monitored_annual ?? [] : d?.monitored_regular ?? []).map(normNum))
+  const isMonitored = (i: Issue, t: IssueType) => {
+    const set = monitoredSet(t)
+    return set.size === 0 || set.has(normNum(i.number))
+  }
 
   const toggleSel = (key: string) =>
-    setSelected((p) => { const n = new Set(p); n.has(key) ? n.delete(key) : n.add(key); return n })
+    setSelected((p) => {
+      const n = new Set(p)
+      if (n.has(key)) n.delete(key)
+      else n.add(key)
+      return n
+    })
   const selItems = [...selected].map((k) => {
     const [type, number] = k.split(":")
     return { number, type: type as IssueType }

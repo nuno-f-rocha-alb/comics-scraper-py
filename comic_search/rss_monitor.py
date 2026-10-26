@@ -29,14 +29,10 @@ def _issue_is_monitored(db, series, num: str) -> bool:
     Selective monitoring (regular MonitoredIssue rows present) → only the listed
     issues; none present → monitor-all. Plus the series issue_min lower bound.
     """
-    from web.models import MonitoredIssue
+    from web.models import monitored_sets
 
-    rows = (
-        db.query(MonitoredIssue)
-        .filter(MonitoredIssue.series_id == series.id, MonitoredIssue.issue_type == "regular")
-        .all()
-    )
-    if rows and _norm(num) not in {_norm(r.issue_number) for r in rows}:
+    regular, _ = monitored_sets(db, series.id)
+    if regular is not None and _norm(num) not in regular:
         return False
 
     if series.issue_min:

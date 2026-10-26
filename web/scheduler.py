@@ -195,48 +195,18 @@ def update_schedule(mode: str, value: str) -> None:
 # ── Lifecycle ─────────────────────────────────────────────────────────────────
 
 def _auto_cleanup_logs() -> None:
-    """Delete log files older than log_retention_days (from AppSetting, default 7)."""
+    """Startup sweep: delete log files older than log_retention_days (default 7)."""
     try:
-        import os as _os
-        import time as _time
+        from web.app import _cleanup_old_logs, _get_setting
         from web.database import SessionLocal
-        from web.models import AppSetting
-
-        log_dir = _os.getenv("LOG_DIR", "logs")
-        if not _os.path.isdir(log_dir):
-            return
 
         with SessionLocal() as db:
-            row = db.get(AppSetting, "log_retention_days")
-            retention_days = int(row.value) if row else 7
-
-        cutoff = _time.time() - retention_days * 86400
-        # Identify active log file to protect it
-        import logging as _logging
-        # realpath both sides — baseFilename is absolute while listdir paths are
-        # relative, so normpath alone would never match the active log.
-        active = {
-            _os.path.realpath(h.baseFilename)
-            for h in _logging.getLogger().handlers
-            if isinstance(h, _logging.FileHandler)
-        }
-
-        deleted = 0
-        for name in _os.listdir(log_dir):
-            if not name.endswith(".log"):
-                continue
-            path = _os.path.join(log_dir, name)
-            if _os.path.realpath(path) in active:
-                continue
-            if _os.stat(path).st_mtime < cutoff:
-                _os.remove(path)
-                deleted += 1
-
+            retention_days = int(_get_setting(db, "log_retention_days", "7"))
+        deleted = _cleanup_old_logs(retention_days)
         if deleted:
             log.info("Auto-cleanup: removed %d log file(s) older than %d days.", deleted, retention_days)
     except Exception as exc:
         log.warning("Log auto-cleanup failed: %s", exc)
-
 
 def start_scheduler() -> None:
     from web.database import init_db
