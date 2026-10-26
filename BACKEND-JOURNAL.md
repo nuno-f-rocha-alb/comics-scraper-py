@@ -445,3 +445,8 @@ monitoring + API-first search + CI gate + `API_PORT` documented.
 
 **Gate:** 131 pytest (+1: cleanup spares the active log via abs/rel paths), pyflakes clean (only the
 intentional `init_db` model imports / config side-effect import), /code-review: 0 findings.
+
+**§14 follow-up (caught at landing):** `npm update` wrote a lockfile `npm ci` rejects (nested `ajv` 6 vs 8
+dedupe) — invisible to `npm run build`/lint on the host, fatal for the Docker build. Resynced with
+`npm install`; the full prod image now builds and runs (scheduler starts all 4 jobs). Lesson: after any
+dependency change, gate on `docker build`, not just the host build.
