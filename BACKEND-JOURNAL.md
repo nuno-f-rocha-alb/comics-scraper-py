@@ -395,3 +395,19 @@ used to kill the only worker thread).
 
 **Gate:** 130 pytest (+19, `tests/test_revamp_correctness.py`), `npm run build` ✅, /code-review high: 4
 findings → 3 fixed, 1 skipped (an in-flight job row survives its series' delete — rare, cancelled anyway).
+
+## §13 — code-revamp U2: CI gate, Dockerfile, deps
+
+- **CI ran no tests before publishing `:latest`.** New `test` job (build `Dockerfile.test`, run pytest) and
+  `build-and-push` now `needs: test` — a red main can't reach the running stack.
+- **Dockerfile:** `requirements.txt` + `pip install` before `COPY . .` (a code-only change no longer
+  reinstalls every dep); apt in one layer with list cleanup; dropped `RUN pwd`/`ls`/`chmod`/`rm` noise and
+  the stale "base=/app/" comment.
+- **Deps:** removed unused `jinja2` + `python-multipart` (Jinja UI retired in §15 of the SPA journal; no
+  Form/File routes). FastAPI 0.115.12 → 0.162.0, pulling Starlette 0.46 → 1.10 (old pin was exposed to the
+  FileResponse Range-header DoS, CVE-2025-62727; we serve logs + the SPA via FileResponse). App uses
+  `lifespan`, no removed Starlette APIs.
+
+**Gate:** 130 pytest on the new pins; prod image built and run live — `/health` ok, SPA shell at `/` and
+`/series`, unmatched `/api/*` → 404, overview JSON, no errors in the log. /code-review high: 2 low
+(deferred: CI layer cache, pre-existing `apt upgrade`).
