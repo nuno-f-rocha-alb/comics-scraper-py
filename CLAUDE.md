@@ -12,11 +12,11 @@ APScheduler runs `main.py:run_scraper()` every `SCHEDULE_INTERVAL_HOURS` hours (
 
 ## Series storage
 SQLite DB at `/app/cache/comics.db`, managed by SQLAlchemy (`web/models.py`).
-`series_list.txt` is no longer used — migrate with `python migrate_series_list.py`.
 
 ### Series tuple shape (used internally by scraper)
-`(publisher, series_name, year, cv_id, annual_cv_id, metron_series_id, getcomics_search_name)`
+`(publisher, series_name, year, cv_id, annual_cv_id, metron_series_id, getcomics_search_name, issue_min, total_issues)`
 - `[6] getcomics_search_name` overrides `[1] series_name` as the getcomics.org search term and cache key
+- A trailing `(YYYY)` on `series_name` is stripped (`util.strip_year_suffix`) before searching/matching
 
 ## Key decisions already made
 - `normalize_title()` lowercases before prefix stripping — fixes site title-case changes breaking matches
@@ -27,9 +27,14 @@ SQLite DB at `/app/cache/comics.db`, managed by SQLAlchemy (`web/models.py`).
 - **Cache-first Metron:** passive page-opens never block on Metron. `api_series_issues` reads the issue cache
   with `refresh_if_stale=False` (serves stale cache; only fetches when the cache is empty, `block=False`).
   A nightly APScheduler cron job (`metron_nightly`, default `0 3 * * *` via `METRON_NIGHTLY_CRON`) refreshes
-  meta + full issue lists (with titles, blocking) for **non-ended** series via
-  `metron_refresh.run_refresh(force=True, skip_titles=False, only_active=True)`. Metron is otherwise only hit
-  by explicit user actions (Add-Series search, "Fetch from Metron", manual refresh, reading-list search).
+  meta + full issue lists (with titles, blocking) for **all** series — finished ones too, so a surprise new
+  issue is found — via `metron_refresh.run_refresh(force=True, skip_titles=False)`. Metron is otherwise only
+  hit by explicit user actions (Add-Series search — API-first, cache only on error — "Fetch from Metron",
+  manual/bulk refresh, reading-list search). Request handlers call Metron with `block=False`.
+- **Monitoring is per type** (`web.models.monitored_sets`): regular and annual are independent; no
+  MonitoredIssue rows of a type = monitor all of that type. Scraper, RSS poll, pause logic, reading lists and
+  the SPA all use this one rule. Issue numbers always compare via `util.norm_issue_number` ('001'=='1',
+  '1.5'≠'1'). Reading-list add never inserts rows into a monitor-all series.
 - **Download staging** (§6): comics are downloaded + cbr→cbz + tagged + final-named in a hidden
   `comics/.downloads` folder (`STAGING_SUBDIR`, `util.staging_dir()`), then moved into the library via
   dot-temp + `os.replace` (`util.install_to_library()`) so Komga never indexes a partial/untagged file.
@@ -37,63 +42,15 @@ SQLite DB at `/app/cache/comics.db`, managed by SQLAlchemy (`web/models.py`).
   orphans on start. **Ops:** Komga ignores dotfolders, but verify `comics/.downloads` is excluded from the
   Komga library; if not, exclude it in Komga's library settings.
 
-## Web Interface ✅ complete
-Stack: FastAPI + SQLAlchemy + SQLite + Bootstrap 5 + HTMX + APScheduler
-
-### Series model columns
-`id, publisher, series_name, year, comicvine_volume_id, metron_series_id, annual_comicvine_volume_id, getcomics_search_name, cover_image_url, total_issues, enabled, created_at`
-- `cover_image_url` / `total_issues` — populated from Metron on add or via the background refresh (POST `/api/metron/refresh`)
-- New columns added via `migrate_columns()` in `database.py` (ALTER TABLE — safe for existing DBs)
-
-### Routes
-| Method | Path | Description |
-|--------|------|-------------|
-| GET | `/` | Redirect to `/series` |
-| GET | `/series` | Card grid of series with cover art + progress bars |
-| GET | `/series/add` | Search Metron + select series |
-| POST | `/series` | Create series |
-| GET | `/series/{id}` | Detail page: cover, progress, issues table |
-| GET | `/series/{id}/edit` | Edit form |
-| POST | `/series/{id}/update` | Update series |
-| POST | `/series/{id}/toggle` | Enable/disable (form POST, redirects to detail) |
-| PATCH | `/series/{id}/toggle` | Enable/disable (HTMX, returns series_row.html partial) |
-| DELETE | `/series/{id}` | Delete (HTMX) |
-| GET | `/series/{id}/issues` | HTMX partial — issues table from Metron vs local files |
-| GET | `/api/series` | JSON list of all series |
-| POST | `/api/metron/refresh` | Kick background Metron refresh (tracked series: meta/covers/issues/pause). Returns immediately; SPA polls status. Replaces old sync-covers + cache/refresh |
-| GET | `/api/metron/refresh/status` | Background-refresh status (running, progress, last_error, last_result) |
-| GET | `/api/metron/search?name=` | HTMX partial — Metron search results with cover art |
-| GET | `/api/metron/series/{id}/add-form` | HTMX partial — pre-filled add form |
-| GET | `/api/verify-search` | HTMX partial — live getcomics.org page-1 check |
-| GET | `/health` | `{"status": "ok"}` |
+## Web interface
+FastAPI JSON API (`/api/*` + `/health`, all in `web/app.py`) + the React SPA (served at `/`, see below).
+Schema changes go through `migrate_columns()` in `database.py` (ALTER TABLE — safe for existing DBs).
+Deleting a series also deletes its MonitoredIssue/DownloadJob rows (`_delete_series`; SQLite reuses rowids).
 
 ### Issue status logic (detail page)
 Local files scanned from `/app/comics/{publisher}/{series_name} ({year})/` for `.cbz`/`.cbr`.
-Issue numbers extracted via regex `#(\d+(?:\.\d+)?)`, normalised to `str(int(float(n)))`.
+Issue numbers extracted via regex `#(\d+(?:\.\d+)?)`, normalised with `norm_issue_number`.
 Status: **Downloaded** (local match) → **Upcoming** (future date) → **Missing** (past date) → **TBA** (no date).
-
-### Template structure
-```
-web/templates/
-  base.html                        Bootstrap 5 + HTMX CDN, sidebar, card grid CSS
-  series_list.html                 *arr-style card grid with cover art
-  series_add.html                  Metron search page
-  series_detail.html               Detail page: header + HTMX issues table
-  series_edit.html                 Edit form with verify button
-  partials/
-    series_row.html                <tr> reused by PATCH toggle route
-    series_issues.html             Issues table (HTMX partial)
-    metron_results.html            Search result cards
-    add_form.html                  Pre-filled add form (includes hidden cover_image_url + total_issues)
-    verify_results.html            getcomics.org page-1 results
-```
-
-### Phases
-- **Phase 1** ✅ — DB schema + SQLAlchemy models + migration from series_list.txt
-- **Phase 2** ✅ — FastAPI skeleton + APScheduler replacing shell loop
-- **Phase 3** ✅ — UI: series list, add/edit, Metron search-as-you-type
-- **Phase 4** ✅ — Verify step: live getcomics.org check before saving
-- **Phase 5** ✅ — *arr-style card grid + series detail page with issues list
 
 ## Reading lists (§7) ✅ Phase A
 Search Metron reading lists, add one → creates/finds the series and monitors **only** the issues the list
@@ -126,6 +83,8 @@ docker run --rm -v "${PWD}:/app" -w /app comics-test pytest -q
 `pytest.ini` sets `pythonpath = .` so `import web.*` resolves. The harness + Dockerfile.test are
 `.dockerignore`d, so they never bloat the prod image (the test image bind-mounts the repo at run time).
 This is the real gate for backend changes — it ends the "edit blind, deploy, pray" loop.
+CI runs the same suite (`.github/workflows/docker-image.yml` `test` job) and only publishes `:latest` when
+it passes.
 
 ## Frontend SPA (`frontend/`) — tooling gotchas
 React SPA (Vite + React 19 + TS + Tailwind v4 + shadcn/ui), **the only UI** — served by FastAPI at `/`
@@ -137,6 +96,7 @@ in prod (root catch-all → index.html; `/api/*` + `/health` 404 as JSON). The l
   import and uvicorn won't run on the host. Verify the SPA against `frontend/mock_api.py` (stdlib,
   gitignored) via the `.claude/launch.json` "comics-frontend" preview (Vite 5173 → mock 8000). The backend
   itself (routes, the root StaticFiles mount) is tested via the Docker pytest harness above.
+  Port 8000 busy? `API_PORT` moves both the mock and the Vite proxy (launch.json uses 8011).
 - **CodeRabbit free CLI caps at 150 files** → review per unit with `--type uncommitted`, not the whole branch.
 - **lucide-react missing icons** hit during the migration: no `SlashCircle` (use `Ban`), no `ArrowClockwise`
   (use `RotateCw`).

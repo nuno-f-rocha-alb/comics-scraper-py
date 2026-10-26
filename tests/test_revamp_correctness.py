@@ -278,3 +278,17 @@ def test_reading_list_created_series_with_no_picks_is_paused(client, db, metron_
     s = db.query(Series).filter(Series.metron_series_id == 77).one()
     assert s.enabled is False
     assert monitored_sets(db, s.id) == (None, None)
+
+
+# ── U4: log cleanup never deletes the active log (abs vs relative path) ──────
+def test_cleanup_old_logs_spares_active_log(tmp_path, monkeypatch):
+    old = tmp_path / "old.log"
+    active = tmp_path / "comic_downloader.log"
+    for f in (old, active):
+        f.write_text("x")
+        os.utime(f, (0, 0))  # both ancient
+    monkeypatch.chdir(tmp_path.parent)
+    monkeypatch.setattr(appmod, "LOG_DIR", tmp_path.name)  # relative, like prod "logs"
+    monkeypatch.setattr(appmod, "_current_log_path", lambda: str(active))  # absolute
+    assert appmod._cleanup_old_logs(7) == 1
+    assert active.exists() and not old.exists()

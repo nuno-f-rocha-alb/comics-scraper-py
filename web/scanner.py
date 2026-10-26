@@ -41,7 +41,7 @@ def run_scan(series_list: list[tuple], force: bool = False) -> bool:
         mode = "force retag" if force else "tag missing only"
         log.info("Library scan started — %d series, mode: %s", total, mode)
 
-        tagged_total = skipped_total = error_total = 0
+        error_total = 0
 
         try:
             # Inside the try so an import failure still hits the finally that

@@ -37,7 +37,7 @@ def _load_series() -> list[tuple]:
             ))
 
     if not result:
-        logging.warning("No series found in DB. Run migrate_series_list.py first.")
+        logging.warning("No enabled series in the DB — add one in the web UI.")
     return result
 
 

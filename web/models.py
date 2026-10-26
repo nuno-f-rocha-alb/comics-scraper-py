@@ -4,11 +4,6 @@ from sqlalchemy.orm import Mapped, mapped_column
 from web.database import Base
 
 
-
-
-
-
-
 class Series(Base):
     __tablename__ = "series"
     __table_args__ = (UniqueConstraint("publisher", "series_name", "year", name="uq_series"),)

@@ -427,3 +427,21 @@ another local stack; `.claude/launch.json` uses 8011.
 **Gate:** lint 0 · build ✅ · audit 0 · live against the mock: series detail shows per-type monitoring
 (regular 1–3 monitored, annual monitor-all), scheduler seeds "24", series/reading-lists/logs/edit/add
 render; only 404 is `/api/metron/refresh/status` (not in the mock). /code-review: 0 findings.
+
+## §15 — code-revamp U4: cleanup + docs
+
+Deleted the txt-era tools (user decision): `process_comics.py`, `migrate_series_list.py`,
+`comic_search/read_series_list.py`, `series_list.txt`, `config.SERIES_FILE_PATH`/`CURRENT_DATE` (nothing
+imported them; README migration section removed). One issue-number normaliser: komga `_norm_num`,
+suggest `_norm` and app `_norm_issue_num` were copies of `util.norm_issue_number` → aliases/imports; the
+RSS name index uses `util.strip_year_suffix` instead of its own regex. Jinja leftovers gone (`_monitor_btn`
+HTMX builder, "Jinja page" docstrings, `_get/_set_log_setting` aliases, 4+-line blank gaps). Log cleanup:
+one `_cleanup_old_logs` shared by the route and the scheduler's startup sweep — the route compared a
+relative listdir path to the handler's absolute `baseFilename` (never equal; the active log was only safe
+because its mtime is always fresh), now `realpath` both sides. `datetime.utcnow()` → `_utcnow()` (naive UTC,
+what the columns store). Scanner's unused `tagged_total/skipped_total` dropped. CLAUDE.md: stale Jinja
+routes/templates/phases replaced, nightly scope corrected (all series, not `only_active`), per-type
+monitoring + API-first search + CI gate + `API_PORT` documented.
+
+**Gate:** 131 pytest (+1: cleanup spares the active log via abs/rel paths), pyflakes clean (only the
+intentional `init_db` model imports / config side-effect import), /code-review: 0 findings.

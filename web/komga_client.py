@@ -5,11 +5,11 @@ Komga is searched by series title, then a book whose metadata.number matches.
 Unmatched items are reported rather than failing the whole push.
 """
 import logging
-from decimal import Decimal, InvalidOperation
 
 import requests
 
 from config import KOMGA_URL, KOMGA_API_KEY
+from util import norm_issue_number as _norm_num  # '1' == '001', '1.5' stays distinct
 
 log = logging.getLogger(__name__)
 _TIMEOUT = 20
@@ -24,20 +24,6 @@ def _session() -> requests.Session:
     s.headers.update({"X-API-Key": KOMGA_API_KEY, "Accept": "application/json"})
     return s
 
-
-def _norm_num(n) -> str:
-    """Normalise an issue number for comparison: '1' == '001' == '1.0', but
-    '1.5' stays distinct from '1' (decimal issues must not collide)."""
-    text = str(n or "").strip()
-    if not text:
-        return ""
-    try:
-        value = Decimal(text)
-    except (InvalidOperation, ValueError, TypeError):
-        return text
-    if value == value.to_integral_value():
-        return str(int(value))
-    return format(value.normalize(), "f")
 
 
 def _book_ids_for_series(s: requests.Session, series_name: str) -> dict[str, str]:

@@ -26,6 +26,11 @@ from util import norm_issue_number, ensure_cbz  # decimal-safe: '001'=='1'=='1.0
 COMICS_BASE_DIR = os.getenv("COMICS_BASE_DIR", "/app/comics")
 
 
+def _utcnow() -> datetime:
+    """Naive UTC — what the DateTime columns store (utcnow() is deprecated)."""
+    return datetime.now(timezone.utc).replace(tzinfo=None)
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     init_db()
@@ -254,7 +259,7 @@ def _refresh_one_series(s: Series, db: Session, *, force: bool = False, skip_tit
     meta_fresh = (
         not force
         and s.metron_refreshed_at is not None
-        and datetime.utcnow() - s.metron_refreshed_at < _METRON_META_TTL
+        and _utcnow() - s.metron_refreshed_at < _METRON_META_TTL
     )
     refreshed = False
     if not meta_fresh and _refresh_series_meta_from_metron(s, db):
@@ -272,7 +277,7 @@ def _refresh_one_series(s: Series, db: Session, *, force: bool = False, skip_tit
                 raise
             except Exception:
                 pass
-        s.metron_refreshed_at = datetime.utcnow()
+        s.metron_refreshed_at = _utcnow()
         refreshed = True
 
     for mid in filter(None, (s.metron_series_id, s.metron_annual_series_id)):
@@ -403,8 +408,6 @@ def _get_or_fetch_metron_issues(
     TTL) and only goes to Metron when the cache is empty — the page-open path, so
     a passive view never blocks on Metron (the nightly job keeps the cache fresh).
     """
-    from datetime import timedelta
-
     if not force:
         rows = (
             db.query(MetronIssueCache)
@@ -414,7 +417,7 @@ def _get_or_fetch_metron_issues(
         if rows:
             # Freshness off the oldest row (a partial refresh can leave mixed ages).
             oldest = min((r.cached_at for r in rows if r.cached_at), default=None)
-            fresh = bool(oldest and oldest > datetime.utcnow() - timedelta(days=_ISSUE_CACHE_DAYS))
+            fresh = bool(oldest and oldest > _utcnow() - timedelta(days=_ISSUE_CACHE_DAYS))
             if fresh or not refresh_if_stale:
                 rows.sort(key=_issue_sort_key)  # match the fetch path's ordering=number
                 return [
@@ -640,9 +643,6 @@ def api_list_series(db: Session = Depends(get_db)):
 # ── Metron search proxy ────────────────────────────────────────────────────────
 
 
-
-
-
 def _metron_search_json(name: str, db: Session) -> list[dict]:
     """Normalised Metron series search for the SPA — cache first, API fallback.
     One flat shape regardless of source: id, name, publisher, year_began,
@@ -739,8 +739,6 @@ def _getcomics_verify(search_term: str) -> list[dict]:
     ]
 
 
-
-
 @app.get("/api/verify-search/json")
 def verify_search_json(getcomics_search_name: str = "", series_name: str = ""):
     """JSON getcomics verify backing the React add/edit forms."""
@@ -754,42 +752,6 @@ def verify_search_json(getcomics_search_name: str = "", series_name: str = ""):
 
 
 # ── Download queue ────────────────────────────────────────────────────────────
-
-
-
-
-
-
-
-def _monitor_btn(series_id: int, number: str, monitored: bool, issue_type: str = "regular") -> str:
-    url = f"/series/{series_id}/issues/{number}/monitor?type={issue_type}"
-    if monitored:
-        return (
-            f'<button class="btn btn-link btn-sm p-0 text-warning"'
-            f' hx-post="{url}" hx-target="this" hx-swap="outerHTML"'
-            f' title="Monitored — click to unmonitor">'
-            f'<i class="bi bi-bookmark-fill"></i></button>'
-        )
-    return (
-        f'<button class="btn btn-link btn-sm p-0 text-muted"'
-        f' hx-post="{url}" hx-target="this" hx-swap="outerHTML"'
-        f' title="Not monitored — click to monitor">'
-        f'<i class="bi bi-bookmark"></i></button>'
-    )
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 
 # ── Downloads JSON API (React) ──────────────────────────────────────────────────
@@ -886,13 +848,6 @@ def api_downloads_clear(db: Session = Depends(get_db)):
 # ── Scheduler ─────────────────────────────────────────────────────────────────
 
 
-
-
-
-
-
-
-
 # ── Scheduler JSON API (React) ──────────────────────────────────────────────────
 
 
@@ -941,10 +896,6 @@ def api_scheduler_config(payload: ScheduleConfig):
     return _scheduler_status_json()
 
 
-# ── HTML pages ─────────────────────────────────────────────────────────────────
-
-
-
 def _scan_series_dir(s: Series) -> tuple[int, set[str]]:
     """One listdir -> (cbz/cbr count, issue-number set). The comics volume is a
     slow NFS/mergerfs mount, so the overview scans each folder once instead of
@@ -966,8 +917,7 @@ def _scan_series_dir(s: Series) -> tuple[int, set[str]]:
 
 def _series_overview(db: Session):
     """Shared computation for the series grid: rows + per-series local counts,
-    status classification, and footer stats. Used by both the Jinja page and
-    the JSON API so the two never drift."""
+    status classification, and footer stats."""
     rows = db.query(Series).order_by(Series.publisher, Series.series_name).all()
     # Single filesystem scan per series → count + issue-number set (reused below
     # by has_missing_past). Halves directory round-trips on the slow comics mount.
@@ -1074,11 +1024,9 @@ def _series_overview(db: Session):
     return rows, local_counts, statuses, stats, ended_map
 
 
-
-
 @app.get("/api/series/overview")
 def api_series_overview(db: Session = Depends(get_db)):
-    """JSON backing the React series grid — same data as the Jinja page."""
+    """JSON backing the React series grid."""
     rows, local_counts, statuses, stats, ended_map = _series_overview(db)
     return {
         "series": [
@@ -1212,20 +1160,6 @@ def api_update_series(series_id: int, payload: SeriesUpdate, db: Session = Depen
     return _series_dict(s, db)
 
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 # ── Bulk actions ───────────────────────────────────────────────────────────────
 
 
@@ -1356,10 +1290,6 @@ def bulk_delete(payload: dict, db: Session = Depends(get_db)):
     if not ids:
         raise HTTPException(status_code=400, detail="Invalid payload")
     return {"deleted": _delete_series(db, ids)}
-
-
-
-
 
 
 # ── Series detail JSON API (React) ──────────────────────────────────────────────
@@ -1763,10 +1693,6 @@ def _metron_refresh_status_json() -> dict:
     }
 
 
-
-
-
-
 def _scan_status_json() -> dict:
     st = _scanner.get_status()
     last = st.get("last_scan_at")
@@ -1790,8 +1716,6 @@ def api_library_scan(force: bool = Query(default=False)):
     return {"started": started, **_scan_status_json()}
 
 
-
-
 # ── Issue file deletion ────────────────────────────────────────────────────────
 
 
@@ -1807,8 +1731,6 @@ def _delete_issue_file(s: Series, issue_num: str, issue_type: str | None) -> tup
         log.error("Failed to delete issue file %s: %s", path, exc)
         return False, f"#{issue_num}: {exc}"
     return True, f"#{issue_num} deleted"
-
-
 
 
 @app.post("/api/series/{series_id}/issues/bulk/delete")
@@ -1834,20 +1756,6 @@ def issue_bulk_delete(series_id: int, payload: dict, db: Session = Depends(get_d
 
 
 # ── Local metadata editor ──────────────────────────────────────────────────────
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 
 # ── Log viewer ─────────────────────────────────────────────────────────────────
@@ -1912,13 +1820,13 @@ def _read_tail(path: str, n: int) -> list[str]:
 
 
 def _cleanup_old_logs(retention_days: int) -> int:
-    """Delete log files older than retention_days. Returns count deleted."""
-    import time
+    """Delete log files older than retention_days (never the active one).
+    Returns count deleted. Shared by the cleanup route and the startup sweep."""
     cutoff = time.time() - retention_days * 86400
     deleted = 0
-    active = _current_log_path()
+    active = os.path.realpath(_current_log_path() or "")
     for f in _log_files():
-        if f["mtime"] < cutoff and f["path"] != active:
+        if f["mtime"] < cutoff and os.path.realpath(f["path"]) != active:
             try:
                 os.remove(f["path"])
                 deleted += 1
@@ -1939,11 +1847,6 @@ def _set_setting(db, key: str, value: str) -> None:
     else:
         db.add(AppSetting(key=key, value=value))
     db.commit()
-
-
-# Back-compat aliases (the log routes were the first users of AppSetting).
-_get_log_setting = _get_setting
-_set_log_setting = _set_setting
 
 
 # ── Calendar ───────────────────────────────────────────────────────────────────
@@ -2057,8 +1960,6 @@ def _load_calendar_events(
     return events
 
 
-
-
 @app.get("/api/calendar")
 def api_calendar(
     view: str = "month",
@@ -2120,7 +2021,7 @@ def _match_feed_entries(entries, db: Session) -> list[dict]:
     pub_date desc, each item describing whether we already have it locally
     or have a job in flight.
     """
-    from util import normalize_title
+    from util import normalize_title, strip_year_suffix
 
     series_rows = db.query(Series).filter(Series.enabled == True).all()  # noqa: E712
     # Index by normalized name. A name can map to several enabled volumes (e.g.
@@ -2130,9 +2031,7 @@ def _match_feed_entries(entries, db: Session) -> list[dict]:
     for s in series_rows:
         # Same year-stripping the scraper does — series_name may carry "(YYYY)"
         # for disambiguation, getcomics titles don't.
-        norm = re.sub(
-            r"\s*\(\d{4}\)\s*$", "", normalize_title(s.series_name)
-        ).strip()
+        norm = normalize_title(strip_year_suffix(s.series_name))
         if norm:
             by_norm.setdefault(norm, []).append(s)
 
@@ -2183,10 +2082,6 @@ def _match_feed_entries(entries, db: Session) -> list[dict]:
     return results
 
 
-
-
-
-
 @app.get("/api/releases")
 def api_releases(db: Session = Depends(get_db)):
     """JSON getcomics RSS matches against monitored series (React Releases page)."""
@@ -2219,26 +2114,11 @@ def api_releases(db: Session = Depends(get_db)):
     }
 
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 # ── Log viewer — JSON endpoints (SPA) ────────────────────────────────────────
 
 
 def _classify_log_line(line: str) -> str:
-    """Mirror partials/log_stream.html line-class logic. Single source of truth
-    for both the Jinja template and the SPA terminal colours."""
+    """Line class for the SPA log terminal colours."""
     if " - ERROR - " in line:
         return "error"
     if " - WARNING - " in line:
@@ -2275,7 +2155,7 @@ def api_logs(db: Session = Depends(get_db)):
     return {
         "files": [{"name": f["name"], "size": f["size"]} for f in files],
         "current_name": current_name,
-        "retention_days": int(_get_log_setting(db, "log_retention_days", "7")),
+        "retention_days": int(_get_setting(db, "log_retention_days", "7")),
         "lines_default": _LOG_LINES_DEFAULT,
     }
 
@@ -2316,7 +2196,7 @@ def api_log_download(filename: str):
 def api_log_delete(filename: str):
     safe = os.path.basename(filename)
     path = os.path.join(LOG_DIR, safe)
-    if os.path.normpath(path) == os.path.normpath(_current_log_path() or ""):
+    if os.path.realpath(path) == os.path.realpath(_current_log_path() or ""):
         raise HTTPException(status_code=409, detail="Cannot delete the active log file.")
     if not os.path.isfile(path):
         raise HTTPException(status_code=404)
@@ -2329,24 +2209,18 @@ def api_log_delete(filename: str):
 
 @app.post("/api/logs/cleanup")
 def api_log_cleanup(db: Session = Depends(get_db)):
-    retention = int(_get_log_setting(db, "log_retention_days", "7"))
+    retention = int(_get_setting(db, "log_retention_days", "7"))
     return {"deleted": _cleanup_old_logs(retention)}
 
 
 @app.post("/api/logs/settings")
 def api_log_settings(payload: LogSettings, db: Session = Depends(get_db)):
     days = max(1, payload.log_retention_days)
-    _set_log_setting(db, "log_retention_days", str(days))
+    _set_setting(db, "log_retention_days", str(days))
     return {"retention_days": days}
 
 
 # ── Reading lists ────────────────────────────────────────────────────────────
-
-def _norm_issue_num(n) -> str:
-    """Match the scraper/monitoring normalisation ('001' == '1' == '1.0', but
-    '1.5' stays distinct). Thin alias for the shared helper."""
-    return norm_issue_number(n)
-
 
 # In-memory TTL cache for reading-list SEARCH only — the added lists are the
 # durable backup. ponytail: lost on restart, fine for search.
@@ -2482,7 +2356,7 @@ def _item_status(it: ReadingListItem, db: Session, _local_cache: dict | None = N
     s = db.get(Series, it.series_id)
     if not s:
         return "untracked"
-    num = _norm_issue_num(it.number)
+    num = norm_issue_number(it.number)
     local = (_local_cache or {}).get(it.series_id)
     if local is None:
         local = _local_issue_numbers(s)
@@ -2542,7 +2416,7 @@ def api_reading_list_preview(metron_id: int, db: Session = Depends(get_db)):
         owned = False
         if s:
             nums = local_cache.setdefault(s.id, _local_issue_numbers(s))
-            owned = _norm_issue_num(it["number"]) in nums
+            owned = norm_issue_number(it["number"]) in nums
         it["series_tracked"] = s is not None
         it["owned"] = owned
         type_counts[it["issue_type"] or ""] = type_counts.get(it["issue_type"] or "", 0) + 1
@@ -2640,7 +2514,7 @@ def api_reading_list_add(payload: ReadingListAdd, db: Session = Depends(get_db))
         if s and s.id not in may_monitor:
             may_monitor[s.id] = s.id not in preexisting or monitored_sets(db, s.id)[0] is not None
         if s and may_monitor[s.id] and (monitor_all or p["issue_type"] in selected):
-            num = _norm_issue_num(p["number"])
+            num = norm_issue_number(p["number"])
             mkey = (s.id, num)
             if mkey not in monitored_seen:
                 monitored_seen.add(mkey)

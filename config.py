@@ -1,12 +1,9 @@
 import logging
 import os
-from datetime import datetime
 from logging.handlers import TimedRotatingFileHandler
 
-SERIES_FILE_PATH = "/app/comics/series_list.txt"  # Update with your series list file
 CACHE_FILE_PATH = "/app/cache/search_cache.json"
-CURRENT_DATE = datetime.now().strftime("%Y-%m-%d_%H-%M-%S")
-LOG_FOLDER = f"logs/"
+LOG_FOLDER = "logs/"
 LOG_FILENAME = "comic_downloader.log"
 os.makedirs(LOG_FOLDER, exist_ok=True)
 
