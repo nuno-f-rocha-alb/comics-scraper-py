@@ -450,3 +450,4 @@ intentional `init_db` model imports / config side-effect import), /code-review: 
 dedupe) — invisible to `npm run build`/lint on the host, fatal for the Docker build. Resynced with
 `npm install`; the full prod image now builds and runs (scheduler starts all 4 jobs). Lesson: after any
 dependency change, gate on `docker build`, not just the host build.
+- Wiki: 'Visão geral e operação' + 'Estado, pendentes e lições' (book Comics Scraper) updated 2026-10-26.
