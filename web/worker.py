@@ -192,7 +192,7 @@ def _search_for_issue(search_name, normalized_series, issue_number, target_num, 
     from bs4 import BeautifulSoup
     from config import BASE_SEARCH_URL, HEADERS
     from downloader.download_file import DownloadCancelled
-    from util import normalize_title
+    from util import norm_issue_number, normalize_title
 
     def _find_in_page(html: str) -> tuple[str | None, str | None]:
         soup = BeautifulSoup(html, "html.parser")
@@ -207,13 +207,8 @@ def _search_for_issue(search_name, normalized_series, issue_number, target_num, 
             if base_title != normalized_series:
                 continue
             num_m = re.search(r"#(\d+(?:\.\d+)?)", title)
-            if not num_m:
-                continue
-            try:
-                found_num = str(int(float(num_m.group(1))))
-            except ValueError:
-                found_num = num_m.group(1)
-            if found_num != target_num:
+            # Decimal-safe both ways: a '#1.5' post must not satisfy a request for #1.
+            if not num_m or norm_issue_number(num_m.group(1)) != target_num:
                 continue
             return link["href"], title
         return None, None
@@ -336,6 +331,10 @@ def _run() -> None:
         job_id = _q.get()
         try:
             _process(job_id)
+        except Exception:
+            # An escape here (e.g. a DB commit error) would kill the only worker
+            # thread and silently stall every queued download.
+            logging.exception("Download worker: job %s crashed", job_id)
         finally:
             _q.task_done()
 

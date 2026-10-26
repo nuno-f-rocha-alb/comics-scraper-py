@@ -33,10 +33,6 @@ def run_scan(series_list: list[tuple], force: bool = False) -> bool:
     def _worker():
         global _running, _last_scan_at, _last_scan_error, _progress
 
-        # Importing retag_comics also imports config.py, which ensures the
-        # file handler is attached to the root logger before we start logging.
-        from retag_comics import retag_series
-
         total = len(series_list)
         with _lock:
             _progress = {"current": "", "done": 0, "total": total}
@@ -48,6 +44,12 @@ def run_scan(series_list: list[tuple], force: bool = False) -> bool:
         tagged_total = skipped_total = error_total = 0
 
         try:
+            # Inside the try so an import failure still hits the finally that
+            # clears _running (else every later scan is refused forever).
+            # Importing retag_comics also imports config.py, which attaches the
+            # file handler to the root logger.
+            from retag_comics import retag_series
+
             for i, entry in enumerate(series_list):
                 name = entry[1]
                 with _lock:

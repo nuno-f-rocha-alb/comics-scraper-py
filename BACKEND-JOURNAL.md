@@ -368,3 +368,30 @@ so the minted cookie is valid for the app's `requests` download (do NOT put only
 Remaining rough edge: Byparr's Playwright waits `networkidle`, and ad-heavy getcomics pages occasionally
 never idle → a 60s 500 on that page; our `solve()` swallows it (→ None → skip → **retry next run**), so it
 self-heals. `PROXY_URL` stays as the fallback lever if this datacenter IP's reputation later degrades.
+
+## §12 — code-revamp U1: backend correctness (`flow/code-revamp`, spec `specs/code-revamp.md`)
+
+Whole-repo review (Opus 5.5 pass) → ranked findings → user-pinned decisions → test-first fixes.
+
+**Monitoring is now per type** (user decision): `web.models.monitored_sets(db, sid) -> (regular|None, annual|None)`,
+normalised; `None` = no rows of that type = monitor all of it. Root cause of the drift: four readers each
+had their own rule — the scraper treated *any* row as selective for both types (an annual-only selection
+silently stopped every regular download), RSS looked at regular rows only, pause logic per type, the SPA
+used a global `has_monitoring`. All four (+ reading-list status) now call the one helper.
+
+**Fixes:** series delete (single + bulk, `_delete_series`) removes MonitoredIssue + DownloadJob rows and
+nulls ReadingListItem.series_id — SQLite reuses a deleted max rowid, so a new series inherited stale
+monitoring/jobs (RSS dedup then skipped its issues); `_recompute_pause_state` flushes first (session is
+autoflush=False — toggling a monitor read the *old* rows); reading-list add no longer inserts rows into a
+monitor-all series (a first row narrowed it to just the list's issues) and pauses a series it created with
+no selected items; worker search + scraper monitor check + manual-download dedup use `norm_issue_number`
+(a `#1.5` post satisfied a request for `#1`; monitored `#1.5` never downloaded); a partial cbr→cbz
+conversion now fails the install instead of shipping a `.cbz` with missing pages; year-less series no
+longer crash the scraper; scanner import moved inside its try (flag could stick forever); Metron add-series
+search is API-first (cache-first hid any series not already cached), cache only on error; `bulk/refresh`
+is non-blocking (`rate_limited` in the response); Metron series-detail memo expires after 6h (Count tag
+froze at container start); the worker loop survives an unexpected `_process` exception (one bad commit
+used to kill the only worker thread).
+
+**Gate:** 130 pytest (+19, `tests/test_revamp_correctness.py`), `npm run build` ✅, /code-review high: 4
+findings → 3 fixed, 1 skipped (an in-flight job row survives its series' delete — rare, cancelled anyway).

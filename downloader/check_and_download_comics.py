@@ -8,7 +8,7 @@ from downloader.download_file import download_file
 from downloader.get_comic_download_url import get_comic_download_url
 from downloader.process_downloaded_comic import process_downloaded_comic
 from util import (
-    normalize_title, strip_year_suffix, extract_year_from_comic_title, sanitize_filename,
+    normalize_title, norm_issue_number, strip_year_suffix, extract_year_from_comic_title, sanitize_filename,
     install_to_library, staging_dir,
 )
 
@@ -141,7 +141,7 @@ def check_and_download_comics(
             continue
 
         comic_year = int(year_match)
-        if comic_year < int(entry[2]):
+        if entry[2] and comic_year < int(entry[2]):  # year-less series: no lower bound
             logging.info(f"Ignoring {title} as its year {comic_year} is older than the directory year {entry[2]}.")
             continue
 
@@ -175,11 +175,7 @@ def check_and_download_comics(
         # Apply selective monitoring per type
         monitored = monitored_annual if is_annual else monitored_regular
         if monitored is not None:
-            try:
-                norm_num = str(int(float(issue_number)))
-            except (ValueError, TypeError):
-                norm_num = issue_number
-            if norm_num not in monitored:
+            if norm_issue_number(issue_number) not in monitored:
                 logging.info(f"Ignoring {title}: issue #{issue_number} not in monitored set.")
                 continue
 

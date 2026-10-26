@@ -19,7 +19,7 @@ from sqlalchemy.orm import Session
 from web.database import SessionLocal, init_db
 from web.models import (
     AppSetting, DownloadJob, MetronCache, MetronIssueCache, MonitoredIssue,
-    ReadingList, ReadingListItem, Series,
+    ReadingList, ReadingListItem, Series, monitored_sets,
 )
 from util import norm_issue_number, ensure_cbz  # decimal-safe: '001'=='1'=='1.0' but '1.5'≠'1', never raises
 
@@ -125,30 +125,15 @@ def _is_series_ended(s: Series, db: Session | None = None) -> bool:
     return True
 
 
-def _monitored_numbers(s: Series, db: Session, issue_type: str = "regular") -> set[str] | None:
-    """Return the set of issue numbers the user is monitoring for the given
-    issue_type, or None if the user has no explicit selection for it (regular:
-    everything in [issue_min, total_issues] is implicitly monitored)."""
-    rows = (
-        db.query(MonitoredIssue)
-        .filter(MonitoredIssue.series_id == s.id, MonitoredIssue.issue_type == issue_type)
-        .all()
-    )
-    if not rows:
-        return None
-    return {r.issue_number for r in rows}
-
-
 def _has_all_monitored_files(s: Series, db: Session) -> bool:
     """True if every issue the user is monitoring has a local file (both regular
     and annual issue types)."""
+    explicit, annual = monitored_sets(db, s.id)
     # Annuals have no implicit set: only explicitly monitored annuals count.
-    annual = _monitored_numbers(s, db, "annual")
     if annual is not None and not annual.issubset(_local_annual_issue_numbers(s)):
         return False
 
     local = _local_issue_numbers(s)
-    explicit = _monitored_numbers(s, db)
     if explicit is not None:
         return explicit.issubset(local)
     # No explicit monitoring: implicit set is [issue_min, total_issues].
@@ -166,6 +151,9 @@ def _recompute_pause_state(s: Series, db: Session) -> None:
     Ended in Metron but monitored issues still missing → resume.
     Not ended → leave as-is (user controls the toggle).
     """
+    # The session is autoflush=False: flush so a monitor row the caller just
+    # added/deleted is what the coverage check below actually reads.
+    db.flush()
     if not _is_series_ended(s, db):
         return
     target_enabled = not _has_all_monitored_files(s, db)
@@ -179,15 +167,16 @@ def _recompute_pause_state(s: Series, db: Session) -> None:
         )
 
 
-def _refresh_series_meta_from_metron(s: Series, db: Session) -> bool:
+def _refresh_series_meta_from_metron(s: Series, db: Session, block: bool = True) -> bool:
     """Fetch /series/{id}/ from Metron and update cover, total_issues,
-    series_type, year_end, cv_id. Returns True if the call succeeded."""
+    series_type, year_end, cv_id. Returns True if the call succeeded.
+    block=False (request handlers) raises RateLimitedError instead of sleeping."""
     if not s.metron_series_id:
         return False
     from config import METRON_BASE_URL
     from metadata.metron_client import RateLimitedError, get as metron_get
     try:
-        r = metron_get(f"{METRON_BASE_URL}/series/{s.metron_series_id}/")
+        r = metron_get(f"{METRON_BASE_URL}/series/{s.metron_series_id}/", block=block)
         data = r.json()
     except RateLimitedError:
         raise  # let the caller stop the run instead of retrying blindly
@@ -661,12 +650,19 @@ def _metron_search_json(name: str, db: Session) -> list[dict]:
     name = name.strip()
     if len(name) < 2:
         return []
-    terms = name.split()
-    cache_q = db.query(MetronCache)
-    for term in terms:
-        cache_q = cache_q.filter(MetronCache.name.ilike(f"%{term}%"))
-    cache_rows = cache_q.order_by(MetronCache.year_began.desc()).limit(20).all()
-    if cache_rows:
+    from config import METRON_BASE_URL
+    from metadata.metron_client import get as metron_get
+    # API first: the cache only holds series this app already looked up, so
+    # serving it on any hit hid every new series sharing a word with a cached one.
+    try:
+        r = metron_get(f"{METRON_BASE_URL}/series/", name=name, block=False)
+    except Exception:
+        cache_q = db.query(MetronCache)
+        for term in name.split():
+            cache_q = cache_q.filter(MetronCache.name.ilike(f"%{term}%"))
+        cache_rows = cache_q.order_by(MetronCache.year_began.desc()).limit(20).all()
+        if not cache_rows:
+            raise
         return [
             {
                 "id": r.metron_id,
@@ -680,9 +676,6 @@ def _metron_search_json(name: str, db: Session) -> list[dict]:
             }
             for r in cache_rows
         ]
-    from config import METRON_BASE_URL
-    from metadata.metron_client import get as metron_get
-    r = metron_get(f"{METRON_BASE_URL}/series/", name=name)
     out = []
     for s in r.json().get("results", []):
         out.append({
@@ -1307,7 +1300,10 @@ def bulk_monitor(payload: dict, db: Session = Depends(get_db)):
 
 @app.post("/api/series/bulk/refresh")
 def bulk_refresh(payload: dict, db: Session = Depends(get_db)):
-    """Refresh cover + total_issues + ended status from Metron for each id."""
+    """Refresh cover + total_issues + ended status from Metron for each id.
+    Never sleeps on a Metron rate limit (this is a request thread): stops and
+    reports `rate_limited` seconds instead; what refreshed so far is kept."""
+    from metadata.metron_client import RateLimitedError
     ids = payload.get("ids") or []
     if not ids:
         raise HTTPException(status_code=400, detail="Invalid payload")
@@ -1318,12 +1314,40 @@ def bulk_refresh(payload: dict, db: Session = Depends(get_db)):
         .all()
     )
     refreshed = 0
+    rate_limited = None
     for s in rows:
-        if _refresh_series_meta_from_metron(s, db):
+        try:
+            ok = _refresh_series_meta_from_metron(s, db, block=False)
+        except RateLimitedError as exc:
+            rate_limited = int(exc.seconds)
+            break
+        if ok:
             _recompute_pause_state(s, db)
             refreshed += 1
     db.commit()
-    return {"updated": refreshed, "skipped": len(ids) - refreshed}
+    return {"updated": refreshed, "skipped": len(ids) - refreshed, "rate_limited": rate_limited}
+
+
+def _delete_series(db: Session, ids: list[int]) -> int:
+    """Delete series + the rows hanging off them. No FK enforcement in SQLite, and
+    a deleted max rowid gets reused — a new series would otherwise inherit stale
+    monitoring and download jobs (which the RSS dedup then treats as done).
+    An in-flight download is cancelled rather than deleted under the worker."""
+    from web import worker
+    for (jid,) in db.query(DownloadJob.id).filter(
+        DownloadJob.series_id.in_(ids), DownloadJob.status == "downloading",
+    ):
+        worker.request_cancel(jid)
+    db.query(DownloadJob).filter(
+        DownloadJob.series_id.in_(ids), DownloadJob.status != "downloading",
+    ).delete(synchronize_session=False)
+    db.query(MonitoredIssue).filter(MonitoredIssue.series_id.in_(ids)).delete(synchronize_session=False)
+    db.query(ReadingListItem).filter(ReadingListItem.series_id.in_(ids)).update(
+        {ReadingListItem.series_id: None}, synchronize_session=False,
+    )
+    n = db.query(Series).filter(Series.id.in_(ids)).delete(synchronize_session=False)
+    db.commit()
+    return n
 
 
 @app.post("/api/series/bulk/delete")
@@ -1331,9 +1355,7 @@ def bulk_delete(payload: dict, db: Session = Depends(get_db)):
     ids = payload.get("ids") or []
     if not ids:
         raise HTTPException(status_code=400, detail="Invalid payload")
-    n = db.query(Series).filter(Series.id.in_(ids)).delete(synchronize_session=False)
-    db.commit()
-    return {"deleted": n}
+    return {"deleted": _delete_series(db, ids)}
 
 
 
@@ -1476,14 +1498,13 @@ def api_issue_download(
     s = db.query(Series).filter(Series.id == series_id).first()
     if not s:
         raise HTTPException(status_code=404)
-    existing = (
-        db.query(DownloadJob)
-        .filter(
+    target = norm_issue_number(number)  # '001' and '1' are the same issue
+    existing = any(
+        norm_issue_number(j.issue_number) == target
+        for j in db.query(DownloadJob).filter(
             DownloadJob.series_id == series_id,
-            DownloadJob.issue_number == number,
             DownloadJob.status.in_(["queued", "downloading"]),
         )
-        .first()
     )
     # url (from the Releases feed) lets the worker download directly without
     # re-searching getcomics. The worker fetches it server-side, so allowlist
@@ -1530,8 +1551,7 @@ def api_series_scan(series_id: int, force: bool = False, db: Session = Depends(g
 
 @app.delete("/api/series/{series_id}")
 def api_series_delete(series_id: int, db: Session = Depends(get_db)):
-    n = db.query(Series).filter(Series.id == series_id).delete(synchronize_session=False)
-    db.commit()
+    n = _delete_series(db, [series_id])
     if not n:
         raise HTTPException(status_code=404)
     return {"deleted": n}
@@ -2470,14 +2490,14 @@ def _item_status(it: ReadingListItem, db: Session, _local_cache: dict | None = N
             _local_cache[it.series_id] = local
     if num in local:
         return "owned"
-    mon = (
-        db.query(MonitoredIssue)
-        .filter(MonitoredIssue.series_id == it.series_id,
-                MonitoredIssue.issue_number == num,
-                MonitoredIssue.issue_type == "regular")
-        .first()
-    )
-    return "monitored" if mon else "missing"
+    mkey = ("monitored", it.series_id)  # memoised alongside the local sets
+    if _local_cache is not None and mkey in _local_cache:
+        regular = _local_cache[mkey]
+    else:
+        regular, _ = monitored_sets(db, it.series_id)  # None = monitor-all
+        if _local_cache is not None:
+            _local_cache[mkey] = regular
+    return "monitored" if regular is None or num in regular else "missing"
 
 
 @app.get("/api/reading-lists/search")
@@ -2584,6 +2604,11 @@ def api_reading_list_add(payload: ReadingListAdd, db: Session = Depends(get_db))
     # The Metron items payload has no series id, so link by name + year (matches
     # already-tracked series with no Metron call; resolves/creates the rest).
     series_cache: dict[tuple, Series | None] = {}
+    # Rows are only added to a series this add created, or one already in
+    # selective mode — a monitor-all series already covers the list's issues,
+    # and a first row would silently narrow it to just these.
+    preexisting = {sid for (sid,) in db.query(Series.id)}
+    may_monitor: dict[int, bool] = {}
     # Track monitors added in THIS loop. The session is autoflush=False, so the
     # dedup query below can't see a pending row from a prior iteration — two list
     # items for the same series+number (e.g. multiple printings) would otherwise
@@ -2612,7 +2637,9 @@ def api_reading_list_add(payload: ReadingListAdd, db: Session = Depends(get_db))
         )
         db.add(item)
         # Monitor selected issue types (all when issue_types was None).
-        if s and (monitor_all or p["issue_type"] in selected):
+        if s and s.id not in may_monitor:
+            may_monitor[s.id] = s.id not in preexisting or monitored_sets(db, s.id)[0] is not None
+        if s and may_monitor[s.id] and (monitor_all or p["issue_type"] in selected):
             num = _norm_issue_num(p["number"])
             mkey = (s.id, num)
             if mkey not in monitored_seen:
@@ -2628,6 +2655,13 @@ def api_reading_list_add(payload: ReadingListAdd, db: Session = Depends(get_db))
                         db.flush()
                 except IntegrityError:
                     pass  # already monitored — fine
+
+    # A series this add created with none of its items selected has no rows, which
+    # per-type means monitor-all — pause it instead so "monitor none" holds.
+    monitored_ids = {sid for sid, _ in monitored_seen}
+    for s in {s.id: s for s in series_cache.values() if s}.values():
+        if s.id not in preexisting and s.id not in monitored_ids:
+            s.enabled = False
 
     db.commit()
     db.refresh(rl)

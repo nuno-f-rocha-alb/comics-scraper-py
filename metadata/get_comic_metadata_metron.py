@@ -1,20 +1,25 @@
 import logging
+import time
 from config import METRON_BASE_URL
 from metadata import metron_client
 
-_series_cache: dict = {}
+# series_id -> (fetched_at, detail). Expires so the tagged issue_count (Count)
+# tracks a running series instead of freezing at the container's start.
+_series_cache: dict[int, tuple[float, dict]] = {}
+_SERIES_TTL_S = 6 * 3600
 
 
 def _series_detail(series_id: int) -> dict:
-    if series_id in _series_cache:
-        return _series_cache[series_id]
+    hit = _series_cache.get(series_id)
+    if hit and time.time() - hit[0] < _SERIES_TTL_S:
+        return hit[1]
     r = metron_client.get(f"{METRON_BASE_URL}/series/{series_id}/")
     data = r.json()
     result = {
         "publisher": data.get("publisher", {}).get("name", ""),
         "issue_count": data.get("issue_count", 0),
     }
-    _series_cache[series_id] = result
+    _series_cache[series_id] = (time.time(), result)
     return result
 
 
