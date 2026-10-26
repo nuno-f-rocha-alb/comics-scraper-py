@@ -19,4 +19,10 @@ export default defineConfig([
       globals: globals.browser,
     },
   },
+  {
+    // shadcn primitives export their cva variants and confirm.tsx pairs its hook
+    // with its provider — fast refresh just falls back to a full reload there.
+    files: ['src/components/ui/**/*.tsx', 'src/components/confirm.tsx'],
+    rules: { 'react-refresh/only-export-components': 'off' },
+  },
 ])

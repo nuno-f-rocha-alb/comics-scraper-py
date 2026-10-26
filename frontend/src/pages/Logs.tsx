@@ -65,7 +65,7 @@ export function Logs() {
   // Auto-scroll to bottom after each update unless the user disabled it.
   useEffect(() => {
     if (autoScroll && termRef.current) termRef.current.scrollTop = termRef.current.scrollHeight
-  }, [streamLines, autoScroll])
+  }, [stream.data, autoScroll])
 
   const files = info.data?.files ?? []
 

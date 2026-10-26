@@ -246,7 +246,8 @@ function PreviewSheet({ metronId, onClose, onAdded }: { metronId: number; onClos
 
   const toggle = (t: string) => {
     const next = new Set(selected)
-    next.has(t) ? next.delete(t) : next.add(t)
+    if (next.has(t)) next.delete(t)
+    else next.add(t)
     setTypes(next)
   }
 

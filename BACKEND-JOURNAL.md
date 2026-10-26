@@ -411,3 +411,19 @@ findings → 3 fixed, 1 skipped (an in-flight job row survives its series' delet
 **Gate:** 130 pytest on the new pins; prod image built and run live — `/health` ok, SPA shell at `/` and
 `/series`, unmatched `/api/*` → 404, overview JSON, no errors in the log. /code-review high: 2 low
 (deferred: CI layer cache, pre-existing `apt upgrade`).
+
+## §14 — code-revamp U3: frontend hygiene
+
+`npm update` within ranges (react-router 7.18.4, zod 4.6.7, vite 8.3, react 19.3, …) → `npm audit
+--omit=dev` 0 (was 3 high: react-router RSC CSRF — RSC unused here; zod oversized-collection DoS).
+`npm run lint` 12 problems → 0: ternary-as-statement toggles → if/else; Scheduler form seeding moved from
+a setState-in-effect to the during-render "previous value" pattern; Series add/edit verify reads
+`getValues()` (not `watch()`, which defeats the React Compiler's memoisation) — it's a click handler that
+needs the current value anyway; `allSeries` memoised (new `[]` each render re-ran two memos); Logs
+auto-scroll keyed on `stream.data`; fast-refresh rule off for shadcn primitives + confirm.tsx (they export
+variants/hooks by design). Dev tooling: `API_PORT` env (vite proxy + mock_api.py) because 8000 is held by
+another local stack; `.claude/launch.json` uses 8011.
+
+**Gate:** lint 0 · build ✅ · audit 0 · live against the mock: series detail shows per-type monitoring
+(regular 1–3 monitored, annual monitor-all), scheduler seeds "24", series/reading-lists/logs/edit/add
+render; only 404 is `/api/metron/refresh/status` (not in the mock). /code-review: 0 findings.
