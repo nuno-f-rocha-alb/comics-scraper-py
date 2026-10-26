@@ -8,7 +8,7 @@ from downloader.download_file import download_file
 from downloader.get_comic_download_url import get_comic_download_url
 from downloader.process_downloaded_comic import process_downloaded_comic
 from util import (
-    normalize_title, extract_year_from_comic_title, sanitize_filename,
+    normalize_title, strip_year_suffix, extract_year_from_comic_title, sanitize_filename,
     install_to_library, staging_dir,
 )
 
@@ -81,7 +81,7 @@ def check_and_download_comics(
         monitored_regular = monitored_set
         monitored_annual  = monitored_set
 
-    normalized_series_name = normalize_title(entry[1])
+    normalized_series_name = normalize_title(strip_year_suffix(entry[1]))
     normalized_annual_name = normalized_series_name + " annual"
 
     annual_volume_id = entry[4] if len(entry) > 4 else None

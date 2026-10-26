@@ -22,6 +22,10 @@ _MAGIC_SIGNATURES = {
 }
 
 
+class IncompleteDownload(IOError):
+    """Body ended before Content-Length — a dropped connection; safe to retry."""
+
+
 def _looks_like_expected_file(path, file_extension):
     """True if path's header matches file_extension's known signature, or the
     extension isn't one we recognise (be lenient rather than reject unknowns)."""
@@ -88,7 +92,7 @@ def download_file(url, save_dir, series_name, issue_number, volume_year,
             download_end_time = time.time()
 
             if total_size and bytes_written != total_size:
-                raise IOError(
+                raise IncompleteDownload(
                     f"Incomplete download: got {bytes_written} bytes, expected {total_size}"
                 )
 

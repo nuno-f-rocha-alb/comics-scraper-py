@@ -4,7 +4,7 @@ import requests
 from bs4 import BeautifulSoup
 
 from config import *
-from util import extract_year_from_comic_title
+from util import extract_year_from_comic_title, strip_year_suffix
 from comic_search.search_cache import load_cache, save_cache
 
 
@@ -20,7 +20,7 @@ def search_comics(entry):
     results are filtered out and never added to the comics list.
     """
     # entry[6] is getcomics_search_name — overrides entry[1] (series_name) for search/cache
-    search_term = entry[6] if len(entry) > 6 and entry[6] else entry[1]
+    search_term = entry[6] if len(entry) > 6 and entry[6] else strip_year_suffix(entry[1])
 
     seen_urls, cached_comics = load_cache(search_term)
     cached_comic_urls = {url for _, url in cached_comics}

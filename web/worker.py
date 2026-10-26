@@ -34,7 +34,11 @@ def _is_transient(exc: Exception) -> bool:
     """Network blips / rate limits are worth retrying; a missing download link
     or bad metadata is not."""
     import requests
-    if isinstance(exc, (requests.exceptions.Timeout, requests.exceptions.ConnectionError)):
+    from downloader.download_file import IncompleteDownload
+    # ChunkedEncodingError = connection dropped mid-body (BrokenPipe/reset) — not a
+    # ConnectionError subclass, so it needs listing; IncompleteDownload = short body.
+    if isinstance(exc, (requests.exceptions.Timeout, requests.exceptions.ConnectionError,
+                        requests.exceptions.ChunkedEncodingError, IncompleteDownload)):
         return True
     if isinstance(exc, requests.exceptions.HTTPError):
         resp = getattr(exc, "response", None)
@@ -113,11 +117,11 @@ def _download_issue(series, issue_number: str, is_cancelled=None, on_progress=No
     from downloader.download_file import download_file, DownloadCancelled
     from downloader.get_comic_download_url import get_comic_download_url
     from downloader.process_downloaded_comic import process_downloaded_comic
-    from util import create_series_directory, install_to_library, is_getcomics_url, norm_issue_number, normalize_title, staging_dir
+    from util import create_series_directory, install_to_library, is_getcomics_url, norm_issue_number, normalize_title, staging_dir, strip_year_suffix
 
     entry = series.to_scraper_tuple()
-    search_name = entry[6] or entry[1]
-    normalized_series = normalize_title(entry[1])
+    search_name = entry[6] or strip_year_suffix(entry[1])
+    normalized_series = normalize_title(strip_year_suffix(entry[1]))
 
     # Decimal-safe: '1.5' must not truncate to '1' and match issue 1's post.
     target_num = norm_issue_number(issue_number)

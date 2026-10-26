@@ -158,6 +158,13 @@ def sanitize_filename(name: str) -> str:
     return name.strip(" -")
 
 
+def strip_year_suffix(name):
+    """'Midnight Spider-Man (2026)' -> 'Midnight Spider-Man'. series_name may carry
+    a trailing '(YYYY)' for disambiguation; getcomics post titles never do
+    ('<name> #N (YYYY)'), so matching and searching must ignore it."""
+    return re.sub(r"\s*\(\d{4}\)\s*$", "", name or "").strip()
+
+
 def normalize_title(title):
     """Normalize a title for comparison: lowercase, strip common prefixes,
     and reduce separators (en-dash, colon, slash) to ' - ' so that
