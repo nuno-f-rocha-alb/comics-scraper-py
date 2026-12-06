@@ -28,7 +28,9 @@ def pick_matching_post(series_name: str, titles: list[str]) -> int | None:
         return None
     key = (series_name, tuple(titles))
     if key in _cache:
+        log.info("LLM match (cached): wanted %r → %r", series_name, titles[_cache[key]])
         return _cache[key]
+    log.info("LLM match: asking %s about %r (%d candidate(s))", config.ANTHROPIC_MODEL, series_name, len(titles))
 
     listing = "\n".join(f"{i}: {t}" for i, t in enumerate(titles))
     prompt = (

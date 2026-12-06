@@ -265,6 +265,7 @@ def _search_for_issue(search_name, normalized_series, issue_number, target_num, 
         idx = pick_matching_post(search_name, [t for _, t in ranked])
         if idx is not None:
             comic_url, comic_title = ranked[idx]
+            logging.info("Haiku fallback used: %r resolved to post %r", search_name, comic_title)
 
     if not comic_url:
         raise Exception(
