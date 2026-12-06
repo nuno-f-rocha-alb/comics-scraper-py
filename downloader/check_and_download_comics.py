@@ -36,6 +36,32 @@ def _record_job(series_id, issue_number, search_term, status, filename=None, err
         logging.warning("Failed to record download job: %s", exc)
 
 
+def _active_job_exists(series_id, issue_number):
+    """True if a web-worker job (manual / RSS) is already queued or downloading
+    this issue. The scraper skips it then, so the two engines don't race the
+    same file into staging (shared .part path) — the loser hit `Errno 2` on the
+    vanished .part. Decimal-safe match ('001' == '1', '1.5' ≠ '1').
+
+    shortcut: only covers worker-first. A scraper download already in flight has
+    no active job row, so a manual click during it can still collide; close that
+    by giving the scraper a start-claim row if it ever recurs."""
+    if series_id is None:
+        return False
+    try:
+        from web.database import SessionLocal
+        from web.models import DownloadJob
+        target = norm_issue_number(issue_number)
+        with SessionLocal() as db:
+            jobs = db.query(DownloadJob).filter(
+                DownloadJob.series_id == series_id,
+                DownloadJob.status.in_(["queued", "downloading"]),
+            ).all()
+        return any(norm_issue_number(j.issue_number) == target for j in jobs)
+    except Exception as exc:
+        logging.warning("Active-job check failed for series %s #%s: %s", series_id, issue_number, exc)
+        return False  # never block a scraper download on a transient DB hiccup
+
+
 def _handle_download_error(series_id, issue_number, title, exc):
     """Record + log a per-issue download failure and say how the loop should react.
 
@@ -194,6 +220,9 @@ def check_and_download_comics(
 
             if not any(comic_file_regex.match(f) for f in existing_annual_files):
                 logging.info(f"New annual found: {title}. Downloading...")
+                if _active_job_exists(series_id, issue_number):
+                    logging.info("%s already queued/downloading via the web worker — skipping scraper download.", title)
+                    continue
                 try:
                     download_url = get_comic_download_url(comic_url)
                     if download_url:
@@ -221,6 +250,9 @@ def check_and_download_comics(
 
             if not any(comic_file_regex.match(file) for file in existing_files):
                 logging.info(f"New comic found: {title}. Downloading...")
+                if _active_job_exists(series_id, issue_number):
+                    logging.info("%s already queued/downloading via the web worker — skipping scraper download.", title)
+                    continue
                 try:
                     download_url = get_comic_download_url(comic_url)
                     if download_url:
