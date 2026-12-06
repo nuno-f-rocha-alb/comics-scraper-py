@@ -175,7 +175,8 @@ def normalize_title(title):
     for prefix in common_prefixes:
         if title.startswith(prefix):
             title = title[len(prefix):]
-    title = title.replace("–", "-")          # en dash → hyphen (keeps spaces)
+    title = title.replace("–", "-").replace("—", "-")  # en/em dash → hyphen (keeps spaces)
+    title = title.replace("’", "'").replace("‘", "'")  # curly apostrophe → straight (WordPress wptexturize)
     title = re.sub(r'\s*/\s*', ' - ', title)  # "/" → " - "
     title = re.sub(r'\s*:\s*', ' - ', title)  # ":" → " - "
     title = re.sub(r' {2,}', ' ', title)      # collapse double spaces
