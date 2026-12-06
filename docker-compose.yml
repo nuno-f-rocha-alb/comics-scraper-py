@@ -21,6 +21,10 @@ services:
       # left empty the push route 400s and the UI hides the button.
       - KOMGA_URL=${KOMGA_URL:-}
       - KOMGA_API_KEY=${KOMGA_API_KEY:-}
+      # Optional — Claude Haiku fallback when a getcomics post title doesn't match
+      # the series name deterministically (manual downloads). Left empty = off.
+      - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY:-}
+      - ANTHROPIC_MODEL=${ANTHROPIC_MODEL:-}
       # Cloudflare "are you human" solver. Points at the byparr sidecar below
       # (FlareSolverr-compatible /v1 API; the env var name is kept for continuity).
       - FLARESOLVERR_URL=http://byparr:8191

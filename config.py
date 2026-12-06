@@ -69,6 +69,12 @@ METRON_PASS = os.getenv("METRON_PASS", "")
 KOMGA_URL = os.getenv("KOMGA_URL", "").rstrip("/")
 KOMGA_API_KEY = os.getenv("KOMGA_API_KEY", "")
 
+# Claude Haiku series-name fallback for manual downloads (optional). Unset key →
+# disabled, behaviour unchanged. Only consulted when the deterministic title match
+# found nothing (comic_search/llm_match.py).
+ANTHROPIC_API_KEY = os.getenv("ANTHROPIC_API_KEY", "")
+ANTHROPIC_MODEL = os.getenv("ANTHROPIC_MODEL", "") or "claude-haiku-5-5"
+
 # Cloudflare "are you human" challenge solver (optional). Unset → every helper in
 # downloader/cf_solver.py is a no-op and fetches use plain requests. Set to a
 # FlareSolverr instance (e.g. http://flaresolverr:8191) to route HTML fetches

@@ -195,6 +195,10 @@ def _search_for_issue(search_name, normalized_series, issue_number, target_num, 
     from downloader.download_file import DownloadCancelled
     from util import norm_issue_number, normalize_title
 
+    # Right issue number + title shape but a series name the deterministic match
+    # rejected — the only posts the optional LLM fallback is allowed to consider.
+    candidates: list[tuple[str, str]] = []
+
     def _find_in_page(html: str) -> tuple[str | None, str | None]:
         soup = BeautifulSoup(html, "html.parser")
         for link in soup.select("div.post-info h1.post-title a"):
@@ -205,11 +209,14 @@ def _search_for_issue(search_name, normalized_series, issue_number, target_num, 
             if not base_m:
                 continue
             base_title = base_m.group(1).strip()
-            if base_title != normalized_series:
-                continue
             num_m = re.search(r"#(\d+(?:\.\d+)?)", title)
             # Decimal-safe both ways: a '#1.5' post must not satisfy a request for #1.
-            if not num_m or norm_issue_number(num_m.group(1)) != target_num:
+            num_ok = bool(num_m) and norm_issue_number(num_m.group(1)) == target_num
+            if base_title != normalized_series:
+                if num_ok and all(h != link["href"] for h, _ in candidates):
+                    candidates.append((link["href"], title))
+                continue
+            if not num_ok:
                 continue
             return link["href"], title
         return None, None
@@ -244,6 +251,20 @@ def _search_for_issue(search_name, normalized_series, issue_number, target_num, 
             resp2.raise_for_status()
         if resp2.status_code == 200 and "No Results Found" not in resp2.text:
             comic_url, comic_title = _find_in_page(resp2.text)
+
+    # Opt-in Haiku fallback (no-op without ANTHROPIC_API_KEY): the name matcher found
+    # nothing but posts for this exact issue exist — ask whether one is the same series.
+    if not comic_url and candidates:
+        import difflib
+        from comic_search.llm_match import pick_matching_post
+        # Closest names first, so unrelated same-number posts can't crowd the real one out of the cap.
+        ranked = sorted(
+            candidates,
+            key=lambda c: -difflib.SequenceMatcher(None, normalize_title(c[1]), normalized_series).ratio(),
+        )[:5]
+        idx = pick_matching_post(search_name, [t for _, t in ranked])
+        if idx is not None:
+            comic_url, comic_title = ranked[idx]
 
     if not comic_url:
         raise Exception(
