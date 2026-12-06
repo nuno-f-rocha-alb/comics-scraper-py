@@ -451,3 +451,22 @@ dedupe) — invisible to `npm run build`/lint on the host, fatal for the Docker 
 `npm install`; the full prod image now builds and runs (scheduler starts all 4 jobs). Lesson: after any
 dependency change, gate on `docker build`, not just the host build.
 - Wiki: 'Visão geral e operação' + 'Estado, pendentes e lições' (book Comics Scraper) updated 2026-10-26.
+
+## §16 — haiku-match-fallback (+ search-term fold, concurrent-download guard)
+
+Triggered by "Absolute Cassandra Cain #1" never downloading. Root causes, in order found:
+1. `normalize_title` didn't fold curly apostrophe (U+2019) / em-dash → title compare failed. Folded.
+2. **Real blocker:** getcomics search returns **0 results** for a query containing a curly apostrophe
+   (`%E2%80%99`); the stored `getcomics_search_name` was copied from the site. `util.fold_search_term` now
+   straightens quotes/dashes in all three query builders (scraper, worker, verify route). Proven in the
+   container: curly → 0, straight → 1.
+3. Scraper + manual worker raced on the same staging `.part` (`Errno 2`). Scraper now skips an issue a
+   queued/downloading worker job already covers (`_active_job_exists`); scraper-first direction is a known
+   `shortcut:`.
+4. New opt-in **Haiku fallback** for series-name mismatches (spec `specs/haiku-match-fallback.md`): env-only,
+   fail-closed, candidates pre-filtered on issue number + title shape and ranked by difflib, reply = index only.
+
+**Gate:** new tests (`test_llm_match`, `test_concurrent_download_guard`, `test_getcomics_match` additions);
+16 llm tests green on host with stubs, full suite via CI (Docker was down locally). /code-review: 3 nits
+(2 fixed, 1 skipped: live Anthropic call unverifiable without a key — check the `LLM match:` INFO log after
+setting `ANTHROPIC_API_KEY`).
