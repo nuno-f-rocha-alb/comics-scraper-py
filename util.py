@@ -181,3 +181,16 @@ def normalize_title(title):
     title = re.sub(r'\s*:\s*', ' - ', title)  # ":" → " - "
     title = re.sub(r' {2,}', ' ', title)      # collapse double spaces
     return title.strip()
+
+
+def fold_search_term(term):
+    """Fold typographic quotes/dashes to ASCII before querying getcomics.org.
+
+    getcomics' search returns ZERO results for a query containing a curly
+    apostrophe (sent as %E2%80%99), so a name copied from getcomics/Metron
+    (e.g. "Shadow’s" with U+2019) finds nothing until it is straightened.
+    Unlike normalize_title this preserves case/words — it only sanitises the
+    query, it doesn't normalise for comparison."""
+    return (term.replace("’", "'").replace("‘", "'")
+                .replace("“", '"').replace("”", '"')
+                .replace("—", "-").replace("–", "-"))

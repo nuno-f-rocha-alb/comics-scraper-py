@@ -117,10 +117,11 @@ def _download_issue(series, issue_number: str, is_cancelled=None, on_progress=No
     from downloader.download_file import download_file, DownloadCancelled
     from downloader.get_comic_download_url import get_comic_download_url
     from downloader.process_downloaded_comic import process_downloaded_comic
-    from util import create_series_directory, install_to_library, is_getcomics_url, norm_issue_number, normalize_title, staging_dir, strip_year_suffix
+    from util import create_series_directory, fold_search_term, install_to_library, is_getcomics_url, norm_issue_number, normalize_title, staging_dir, strip_year_suffix
 
     entry = series.to_scraper_tuple()
-    search_name = entry[6] or strip_year_suffix(entry[1])
+    # Fold curly apostrophe → straight: getcomics search returns 0 results for %E2%80%99.
+    search_name = fold_search_term(entry[6] or strip_year_suffix(entry[1]))
     normalized_series = normalize_title(strip_year_suffix(entry[1]))
 
     # Decimal-safe: '1.5' must not truncate to '1' and match issue 1's post.

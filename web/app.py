@@ -725,8 +725,10 @@ def _getcomics_verify(search_term: str) -> list[dict]:
     import requests as req_lib
     from bs4 import BeautifulSoup
     from config import BASE_SEARCH_URL, HEADERS
+    from util import fold_search_term
 
-    url = f"{BASE_SEARCH_URL.format(1)}{search_term.replace(' ', '+')}"
+    # Fold curly apostrophe → straight: getcomics search returns 0 results for %E2%80%99.
+    url = f"{BASE_SEARCH_URL.format(1)}{fold_search_term(search_term).replace(' ', '+')}"
     r = req_lib.get(url, headers=HEADERS, timeout=10)
     if r.status_code == 404 or "No Results Found" in r.text:
         return []

@@ -4,7 +4,7 @@ import requests
 from bs4 import BeautifulSoup
 
 from config import *
-from util import extract_year_from_comic_title, strip_year_suffix
+from util import extract_year_from_comic_title, strip_year_suffix, fold_search_term
 from comic_search.search_cache import load_cache, save_cache
 
 
@@ -21,6 +21,7 @@ def search_comics(entry):
     """
     # entry[6] is getcomics_search_name — overrides entry[1] (series_name) for search/cache
     search_term = entry[6] if len(entry) > 6 and entry[6] else strip_year_suffix(entry[1])
+    search_term = fold_search_term(search_term)  # curly apostrophe → straight; getcomics returns 0 for %E2%80%99
 
     seen_urls, cached_comics = load_cache(search_term)
     cached_comic_urls = {url for _, url in cached_comics}
