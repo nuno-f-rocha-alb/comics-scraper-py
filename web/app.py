@@ -2141,6 +2141,8 @@ _LOG_CATEGORIES: dict[str, tuple[str, ...]] = {
     "metron": ("metron",),
     "rss": ("rss_monitor", "rss_feed", "rss", "feed", "new issue"),
     "komga": ("komga",),
+    # logger comic_search.llm_match + the root-logger "Haiku fallback used" line
+    "llm": ("llm_match", "haiku"),
     "scraper": ("download", "getcomics", "cbz", "cbr", "tagged", "scrap"),
 }
 

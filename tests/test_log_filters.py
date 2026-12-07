@@ -30,6 +30,14 @@ def test_category_matches_named_logger_by_name():
     assert not _cat_match(_INFO, "metron")
 
 
+def test_llm_category_matches_haiku_logger_and_root_line():
+    named = "2026-12-07 00:13:59,811 - INFO - comic_search.llm_match - LLM match: asking claude-haiku-5-5 about 'x'"
+    root = "2026-12-07 00:14:00,679 - INFO - root - Haiku fallback used: 'x' resolved to post 'y'"
+    assert _cat_match(named, "llm")
+    assert _cat_match(root, "llm")
+    assert not _cat_match(_INFO, "llm")
+
+
 def test_category_matches_root_scraper_line_by_keyword():
     assert _cat_match(_SCRAPE, "scraper")
     assert not _cat_match(_SCRAPE, "komga")

@@ -22,6 +22,7 @@ const CATEGORIES: [string, string][] = [
   ["metron", "Metron"],
   ["rss", "RSS"],
   ["komga", "Komga"],
+  ["llm", "LLM"],
   ["scraper", "Scraper"],
 ]
 
