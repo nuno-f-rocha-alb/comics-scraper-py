@@ -8,14 +8,18 @@ from comic_search import llm_match
 
 
 class _Reply:
-    def __init__(self, text):
+    def __init__(self, text, leading_thinking=False):
         self._text = text
+        self._thinking = leading_thinking
 
     def raise_for_status(self):
         pass
 
     def json(self):
-        return {"content": [{"type": "text", "text": self._text}]}
+        blocks = [{"type": "text", "text": self._text}]
+        if self._thinking:  # Haiku 5.5 may lead with a block that has no "text" key
+            blocks.insert(0, {"type": "thinking", "thinking": ""})
+        return {"content": blocks}
 
 
 @pytest.fixture(autouse=True)
@@ -79,6 +83,12 @@ def test_same_question_is_cached(monkeypatch):
     assert len(calls) == 1
 
 
+def test_reads_text_block_after_a_thinking_block(monkeypatch):
+    # Regression: live Haiku 5.5 reply started with a non-text block → KeyError 'text'.
+    monkeypatch.setattr("requests.post", lambda *a, **k: _Reply('{"match": 0}', leading_thinking=True))
+    assert llm_match.pick_matching_post("X", ["a"]) == 0
+
+
 def test_request_shape(monkeypatch):
     calls = []
     _post_returning(monkeypatch, '{"match": 0}', calls)
@@ -86,6 +96,8 @@ def test_request_shape(monkeypatch):
     kw = calls[0]
     assert kw["headers"]["x-api-key"] == "test-key"
     assert kw["json"]["model"] == "claude-haiku-5-5"
+    assert kw["json"]["thinking"] == {"type": "disabled"}
+    assert kw["json"]["output_config"] == {"effort": "low"}
     assert "My Series" in kw["json"]["messages"][0]["content"]
 
 

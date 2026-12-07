@@ -52,20 +52,26 @@ def pick_matching_post(series_name: str, titles: list[str]) -> int | None:
             },
             json={
                 "model": config.ANTHROPIC_MODEL,
-                "max_tokens": 50,
+                "max_tokens": 200,
+                # Haiku 5.5 thinks by default and a thinking block can lead the reply;
+                # a one-word classification doesn't need it ("disabled" needs effort <= high).
+                "thinking": {"type": "disabled"},
+                "output_config": {"effort": "low"},
                 "messages": [{"role": "user", "content": prompt}],
             },
             timeout=15,
         )
         r.raise_for_status()
-        text = r.json()["content"][0]["text"]
+        body = r.json()
+        # First *text* block, never content[0]: other block types (thinking) carry no "text".
+        text = next(b["text"] for b in body["content"] if b.get("type") == "text")
         match = json.loads(text[text.index("{"): text.rindex("}") + 1])["match"]
         if isinstance(match, int) and not isinstance(match, bool) and 0 <= match < len(titles):
             result = match
         elif match is not None:
             log.warning("LLM match: ignoring out-of-range/invalid index %r", match)
     except Exception as exc:  # network, HTTP, JSON shape — never break a download on this
-        log.warning("LLM match failed for %r: %s", series_name, exc)
+        log.warning("LLM match failed for %r: %r", series_name, exc)
         return None  # not cached: a transient failure may succeed on retry
 
     log.info("LLM match: wanted %r → %s", series_name, repr(titles[result]) if result is not None else "none")
