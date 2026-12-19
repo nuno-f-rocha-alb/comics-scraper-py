@@ -381,6 +381,17 @@ def _build_issue_list(raw: list[dict], local_nums: set[str]) -> list[dict]:
     return issues
 
 
+def _local_only_issues(local_nums: set[str]) -> list[dict]:
+    """Issue rows built from files on disk only (Metron unavailable): no title/date/cover."""
+    def key(n: str):
+        try:
+            return (0, float(n))
+        except ValueError:
+            return (1, 0.0)
+    return [{"number": n, "title": "", "date": "", "cover": "", "status": "downloaded"}
+            for n in sorted(local_nums, key=key)]
+
+
 _ISSUE_CACHE_DAYS = 7
 
 
@@ -1326,6 +1337,11 @@ def api_series_issues(series_id: int, force: bool = False, db: Session = Depends
         regular = _build_issue_list(raw, local_nums)
     except RateLimitedError as exc:
         return {"has_metron": True, "rate_limited": int(exc.seconds) + 2, "regular": [], "annual": []}
+    except requests.RequestException as exc:
+        # Metron down/unreachable and nothing cached: show what is on disk instead of an error.
+        logging.warning("Metron unavailable for series %s issues: %s", series_id, exc)
+        return {"has_metron": True, "metron_unavailable": True,
+                "regular": _local_only_issues(local_nums), "annual": _local_only_issues(local_annual_nums)}
     except Exception as exc:
         raise HTTPException(status_code=502, detail=f"Metron error: {exc}")
 

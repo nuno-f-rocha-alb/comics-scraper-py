@@ -51,6 +51,7 @@ export interface Issue {
 export interface IssuesData {
   has_metron: boolean
   rate_limited?: number
+  metron_unavailable?: boolean
   regular: Issue[]
   annual: Issue[]
   monitored_regular?: string[]

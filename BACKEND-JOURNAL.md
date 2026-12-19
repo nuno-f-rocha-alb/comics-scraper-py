@@ -559,3 +559,11 @@ existing-file regex compared the file prefix literally (`sanitize_filename(name)
 `_issue_file_exists` now also matches when `normalize_title(prefix)` equals the series name (en dash / colon / hyphen are
 one). Old regex kept as the first check. No file is renamed or moved (Komga reading lists keep working: tags come from
 Metron, not from the series name). Gate: 199 pytest (+1); /code-review: 1 nit.
+
+## §23 — metron-down-local-issues
+
+Series detail showed a bare "Failed to load issues." (API 502) when Metron was unreachable and the issue cache was
+empty. `api_series_issues` now catches `requests.RequestException` and returns the issues found on disk
+(`_local_only_issues`: number + status downloaded, no title/date/cover) with `metron_unavailable: true`; the SPA shows
+a notice and polls every 60s until Metron answers. Other errors still 502. Gate: 200 pytest (+1), `npm run build`
++ `lint` clean, /code-review 1 nit. Not exercised in a browser (mock API has no outage mode).

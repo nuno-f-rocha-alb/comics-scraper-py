@@ -68,7 +68,8 @@ export function SeriesDetail() {
     queryKey: ["series-issues", seriesId],
     queryFn: () => getIssues(seriesId),
     enabled: Number.isFinite(seriesId),
-    refetchInterval: (q) => (q.state.data?.rate_limited ? q.state.data.rate_limited * 1000 : false),
+    refetchInterval: (q) =>
+      q.state.data?.rate_limited ? q.state.data.rate_limited * 1000 : q.state.data?.metron_unavailable ? 60_000 : false,
   })
 
   const [editIssue, setEditIssue] = useState<string | null>(null)
@@ -234,6 +235,11 @@ export function SeriesDetail() {
           </p>
         ) : (d.regular.length || d.annual.length) ? (
           <>
+            {d.metron_unavailable && (
+              <p className="m-3 rounded-md bg-status-missing-unmonitored/15 p-3 text-sm">
+                Metron is unavailable — showing only the issues found on disk (no titles or dates). Retrying every minute.
+              </p>
+            )}
             <IssuesTable
               issues={d.regular} type="regular" seriesId={seriesId}
               isMonitored={isMonitored}
@@ -277,6 +283,10 @@ export function SeriesDetail() {
               </div>
             </div>
           </>
+        ) : d.metron_unavailable ? (
+          <p className="m-3 rounded-md bg-status-missing-unmonitored/15 p-3 text-sm">
+            Metron is unavailable and no issues were found on disk. Retrying every minute.
+          </p>
         ) : (
           <p className="p-8 text-center text-sm text-muted-foreground">
             No issues found on Metron for this series.
