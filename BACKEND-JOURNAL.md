@@ -576,3 +576,25 @@ New env-only `METRON_PROXY_URL` (empty = direct; http(s) proxies only): `metron_
 proxied; cover images load in the browser and are not. Fail-fast cooldown still applies after proxy failures.
 U2 (mokkari), U3 (Simyan), U4 (MetronInfo.xml) wait until the proxy is confirmed to reach Metron (`specs/metron-libs.md`).
 Gate: 202 pytest (+2: real-socket proxy test, empty = direct); /code-review: 2 nits fixed, 1 no change; /security-review: 0.
+
+## §25 — metron-libs U2: Metron client → mokkari 5.3.0
+
+`metadata/metron_client.py` is now the only mokkari user (token-only Bearer auth, `METRON_API_TOKEN`; `METRON_USER/PASS`
+are dead — with only those set the client logs one clear error and Metron is "unavailable", a `requests.ConnectionError`
+subclass so every existing fallback works). Public functions return plain dicts in the raw Metron shape
+(`model_dump(mode="json", by_alias=True)`), so the DB caches and the ~25 call sites keep one format; call sites no longer
+build URLs/params or parse responses. Searches read page 1 only (`_page`, private `_get` — mokkari pinned);
+`series_issues` follows every page. **Reading lists skip mokkari's models on purpose:** Metron's `/items/` has no
+`series.id` and `ReadingListIssue` requires it.
+Pacing is our own `_Limiter` injected into mokkari (it is called before every page): handlers (`block=False`) raise
+`RateLimitedError`, never sleep; background (`block=True`) sleeps ≤300 s, longer waits (the daily window) raise so a job
+stops and resumes next run; background calls stop at 100 daily requests left (user actions may use the rest — tagging
+then falls back to ComicVine). 401/403 trips the 90 s fail-fast like a connection failure. Proxy: subclass overrides
+`_build_http_session` (`trust_env=False`). `METRON_BASE_URL` overridable by env (fake server).
+Gate: 221 pytest (+16: mokkari on a fake HTTP layer, real-socket fake Metron, proxy, limiter branches, 401, schema);
+/code-review high: 1 important + 3 nits fixed, 1 nit skipped (series `image` is not in mokkari's models → the
+first-issue cover fallback always runs); /security-review: 0.
+**Not verified against the real Metron** (this host is blocked): smoke test on the server after deploy — (1) Add series →
+search "saga", covers/rows show; (2) open a series → Refresh from Metron (issue list + titles); (3) Reading lists →
+search → open a list preview (items without `series.id`); (4) log has no 401/validation errors. Deploy needs
+`METRON_API_TOKEN` in the stack env first.

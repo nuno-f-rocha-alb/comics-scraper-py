@@ -25,7 +25,7 @@ def _cache_issue(db, series_mid, number, cached_at):
     db.commit()
 
 
-def test_stale_cache_served_without_metron(client, db, monkeypatch):
+def test_stale_cache_served_without_metron(client, db, patch_metron):
     s = _series(db)
     old = datetime.utcnow() - timedelta(days=999)  # well past the 7-day TTL
     _cache_issue(db, 101, "1", old)
@@ -33,7 +33,7 @@ def test_stale_cache_served_without_metron(client, db, monkeypatch):
 
     def _boom(*a, **k):
         raise AssertionError("Metron must not be called on a page open with a non-empty cache")
-    monkeypatch.setattr(mc, "get", _boom)
+    patch_metron(_boom)
 
     r = client.get(f"/api/series/{s.id}/issues")
     assert r.status_code == 200
@@ -42,21 +42,15 @@ def test_stale_cache_served_without_metron(client, db, monkeypatch):
     assert {i["number"] for i in body["regular"]} == {"1", "2"}
 
 
-def test_empty_cache_fetches_once(client, db, monkeypatch):
+def test_empty_cache_fetches_once(client, db, patch_metron):
     s = _series(db)
     calls = {"n": 0}
 
-    class _Resp:
-        def json(self):
-            # No "name" → if title hydration ran it'd make a per-issue detail call.
-            return {"next": None, "results": [
-                {"id": 5001, "number": "1", "cover_date": "2012-03-14", "store_date": "2012-03-14", "image": ""},
-            ]}
-
     def _fake(*a, **k):
         calls["n"] += 1
-        return _Resp()
-    monkeypatch.setattr(mc, "get", _fake)
+        # No "name" → if title hydration ran it'd make a per-issue detail call.
+        return [{"id": 5001, "number": "1", "cover_date": "2012-03-14", "store_date": "2012-03-14", "image": ""}]
+    patch_metron(_fake)
 
     r = client.get(f"/api/series/{s.id}/issues")
     assert r.status_code == 200
@@ -65,7 +59,7 @@ def test_empty_cache_fetches_once(client, db, monkeypatch):
     assert db.query(MetronIssueCache).filter(MetronIssueCache.series_id == 101).count() == 1
 
 
-def test_empty_fetch_does_not_wipe_cache(db, monkeypatch):
+def test_empty_fetch_does_not_wipe_cache(db, patch_metron):
     """A transient empty Metron response must NOT prune the whole issue cache.
     Regression: stale_ids = all existing ids when seen_ids is empty → wipeout."""
     _series(db)
@@ -73,10 +67,7 @@ def test_empty_fetch_does_not_wipe_cache(db, monkeypatch):
     _cache_issue(db, 101, "1", old)
     _cache_issue(db, 101, "2", old)
 
-    class _Empty:
-        def json(self):
-            return {"next": None, "results": []}  # transient hiccup / rate-limit
-    monkeypatch.setattr(mc, "get", lambda *a, **k: _Empty())
+    patch_metron(lambda *a, **k: [])  # transient hiccup / rate-limit
 
     # force=True bypasses the cache short-circuit and hits the fetch+prune path.
     appmod._get_or_fetch_metron_issues(101, db, force=True, block=True)

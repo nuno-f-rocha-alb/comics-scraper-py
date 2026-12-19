@@ -6,10 +6,10 @@ import web.app as appmod
 from web.models import MetronCache
 
 
-def test_failed_fetch_is_not_cached(db, monkeypatch):
+def test_failed_fetch_is_not_cached(db, patch_metron):
     def boom(*a, **k):
         raise RuntimeError("metron unreachable")
-    monkeypatch.setattr(mc, "get", boom)
+    patch_metron(boom)
 
     out = appmod._ensure_cover_cached(12345, db)
     assert out is None
@@ -27,21 +27,17 @@ def test_success_caches_image(db, metron_get):
     assert db.get(MetronCache, 100).image_url == "http://img/saga.jpg"
 
 
-def test_fallback_failure_is_not_cached(db, monkeypatch):
+def test_fallback_failure_is_not_cached(db, patch_metron):
     # primary /series/ succeeds but has no image; the /issue/ cover fallback
     # then fails → must stay retryable, not cached as image_url="".
     calls = {"n": 0}
 
-    class _Resp:
-        def json(self):
-            return {"name": "Y", "image": "", "publisher": {}, "series_type": {}}
-
     def _get(*a, **k):
         calls["n"] += 1
         if calls["n"] == 1:
-            return _Resp()           # primary series fetch ok, no image
+            return {"name": "Y", "image": "", "publisher": {}, "series_type": {}}  # primary ok, no image
         raise RuntimeError("rate limited")  # fallback issue fetch fails
-    monkeypatch.setattr(mc, "get", _get)
+    patch_metron(lambda name, *a, **k: _get())
 
     out = appmod._ensure_cover_cached(300, db)
     assert out is None

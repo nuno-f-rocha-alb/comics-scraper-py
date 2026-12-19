@@ -73,28 +73,44 @@ def comic_file():
     return _make
 
 
+_METRON_FUNCS = {  # metadata.metron_client public API → "detail" (dict) | "list" (list of dicts)
+    "series": "detail", "issue": "detail", "reading_list": "detail",
+    "series_search": "list", "issues_page": "list", "reading_lists_page": "list",
+    "series_issues": "list", "reading_list_items": "list",
+}
+
+
 @pytest.fixture
-def metron_get(monkeypatch):
-    """Replace metadata.metron_client.get with a fake returning canned JSON.
-    Usage: metron_get([{...page1...}, {...page2...}]) or metron_get({...})."""
+def patch_metron(monkeypatch):
+    """Replace every metadata.metron_client function with handler(name, *args, **kwargs).
+    A list-type function may return {"results": [...]} (unwrapped) or a plain list."""
+    def _install(handler):
+        import metadata.metron_client as mc
+        for name, kind in _METRON_FUNCS.items():
+            def _f(*a, _fn=name, _k=kind, **k):
+                out = handler(_fn, *a, **k)
+                if _k == "list" and isinstance(out, dict):
+                    out = out.get("results", [])
+                return out
+            monkeypatch.setattr(mc, name, _f)
+    return _install
+
+
+@pytest.fixture
+def metron_get(patch_metron):
+    """Feed canned Metron payloads in call order (the last one repeats).
+    Usage: metron_get([{...}, {"results": [...]}]) or metron_get({...}).
+    Payloads keep the raw Metron JSON shape; list calls take their "results"."""
     def _install(payloads):
         seq = payloads if isinstance(payloads, list) else [payloads]
         calls = iter(seq)
 
-        class _Resp:
-            def __init__(self, data):
-                self._data = data
-
-            def json(self):
-                return self._data
-
-        def _fake_get(*args, **kwargs):
+        def _next(_fn, *args, **kwargs):
             try:
-                return _Resp(next(calls))
+                return next(calls)
             except StopIteration:
-                return _Resp(seq[-1] if seq else {})
+                return seq[-1] if seq else {}
 
-        import metadata.metron_client as mc
-        monkeypatch.setattr(mc, "get", _fake_get)
-        return _fake_get
+        patch_metron(_next)
+        return _next
     return _install

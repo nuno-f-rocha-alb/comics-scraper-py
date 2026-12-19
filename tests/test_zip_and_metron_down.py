@@ -5,14 +5,11 @@
 2. Metron unreachable (connect timeout) cost 15s per issue; after one connect
    failure the client must fail fast for a while so callers fall back at once."""
 import os
-import time
 import zipfile
 
 import pytest
-import requests
 
 import downloader.process_downloaded_comic as proc
-import metadata.metron_client as mc
 import util
 
 
@@ -75,22 +72,3 @@ def test_cbz_passes_through_untouched(tmp_path, monkeypatch):
     src = tmp_path / "Saga #001 (2012).cbz"
     _zip(src)
     assert proc.process_downloaded_comic(("Image", "Saga", "2012"), str(src), "1") == str(src)
-
-
-def test_metron_connect_failure_fails_fast_afterwards(monkeypatch):
-    calls = []
-
-    class _Sess:
-        def get(self, *a, **k):
-            calls.append(1)
-            raise requests.ConnectTimeout("timed out")
-
-    monkeypatch.setattr(mc, "_session", _Sess())
-    monkeypatch.setattr(mc, "_available_after", 0)
-    monkeypatch.setattr(mc, "_down_until", 0)
-    with pytest.raises(requests.ConnectionError):
-        mc.get("https://metron.cloud/api/issue/", block=True)
-    t0 = time.monotonic()
-    with pytest.raises(requests.ConnectionError):
-        mc.get("https://metron.cloud/api/issue/", block=True)   # no second network attempt
-    assert len(calls) == 1 and time.monotonic() - t0 < 1

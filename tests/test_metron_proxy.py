@@ -36,21 +36,28 @@ def _fake_proxy():
 
 def test_metron_request_goes_through_the_proxy(monkeypatch):
     port, seen, t = _fake_proxy()
-    proxy = f"http://127.0.0.1:{port}"
-    monkeypatch.setattr(mc, "_PROXIES", {"http": proxy, "https": proxy})
+    monkeypatch.setattr(mc, "METRON_PROXY_URL", f"http://127.0.0.1:{port}")
+    monkeypatch.setattr(mc, "METRON_API_TOKEN", "test-token")
+    monkeypatch.setattr(mc, "METRON_BASE_URL", "https://metron.cloud/api")
+    monkeypatch.setattr(mc, "_session", None)
     monkeypatch.setattr(mc, "_available_after", 0)
     monkeypatch.setattr(mc, "_down_until", 0)
     # An environment proxy must not win over the Metron one.
     monkeypatch.setenv("HTTPS_PROXY", "http://127.0.0.1:1")
     with pytest.raises(requests.ConnectionError):
-        mc.get("https://metron.cloud/api/series/1/", block=False)
+        mc.series(1, block=False)
     t.join(5)
     assert seen["line"] == "CONNECT metron.cloud:443 HTTP/1.1"
     # proxy unreachable/refusing → same fail-fast as a direct connect failure
     with pytest.raises(requests.ConnectionError, match="cooling down"):
-        mc.get("https://metron.cloud/api/series/1/", block=False)
+        mc.series(1, block=False)
 
 
-def test_empty_proxy_url_means_direct():
-    assert mc._proxies_for("") is None
-    assert mc._proxies_for("http://u:p@h:3128") == {"http": "http://u:p@h:3128", "https": "http://u:p@h:3128"}
+def test_http_session_proxy_only_when_configured(monkeypatch):
+    monkeypatch.setattr(mc, "METRON_PROXY_URL", "")
+    direct = mc._Session._build_http_session()
+    assert direct.proxies == {} and direct.trust_env is True
+    monkeypatch.setattr(mc, "METRON_PROXY_URL", "http://u:p@h:3128")
+    proxied = mc._Session._build_http_session()
+    assert proxied.proxies == {"http": "http://u:p@h:3128", "https": "http://u:p@h:3128"}
+    assert proxied.trust_env is False

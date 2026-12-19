@@ -3,3 +3,10 @@ Security: 0 findings
 Unit U1 (METRON_PROXY_URL): R1 proxy env var MET · R2 per-request, env HTTPS_PROXY can't override MET · R3 test via real socket MET · R4 docs (compose, CLAUDE.md) MET.
 Gate: docker pytest 202 passed · /code-review high: 2 nits fixed, 1 no_change_needed · /security-review: 0 findings.
 Advisor: not consulted for U1 (no design choice left open); required before U2.
+
+## U2 — Metron → mokkari
+Iteration 1/4 · PASS · gaps open: 0
+Security: 0 findings
+Advisor 1/3 · trigger (a) before U2 (design) · layering dicts-at-cache-boundary, daily-limit cap/reserve, lazy session, fake HTTP layer · applied (reading lists use raw transport after finding the missing `series.id`; searches use page 1 via `_get`).
+Gate: docker pytest 221 passed · /code-review high: 1 important + 3 nits fixed, 1 nit skipped · /security-review: 0 · fake-server runtime check (tests/test_metron_fake_server.py) passed.
+Open (user-side smoke test on the server): search, series refresh, reading-list preview, no 401/validation errors in the log.
