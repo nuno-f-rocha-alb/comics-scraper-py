@@ -567,3 +567,12 @@ empty. `api_series_issues` now catches `requests.RequestException` and returns t
 (`_local_only_issues`: number + status downloaded, no title/date/cover) with `metron_unavailable: true`; the SPA shows
 a notice and polls every 60s until Metron answers. Other errors still 502. Gate: 200 pytest (+1), `npm run build`
 + `lint` clean, /code-review 1 nit. Not exercised in a browser (mock API has no outage mode).
+
+## §24 — metron-libs U1: METRON_PROXY_URL
+
+The server/PC public IP (188.250.141.2) is blocked at TCP level by metron.cloud (SYN dropped; phone on another IP works).
+New env-only `METRON_PROXY_URL` (empty = direct; http(s) proxies only): `metron_client.get` passes it as per-request
+`proxies=` (both the first call and the 429 retry), so an env `HTTPS_PROXY` cannot override it. Only Metron traffic is
+proxied; cover images load in the browser and are not. Fail-fast cooldown still applies after proxy failures.
+U2 (mokkari), U3 (Simyan), U4 (MetronInfo.xml) wait until the proxy is confirmed to reach Metron (`specs/metron-libs.md`).
+Gate: 202 pytest (+2: real-socket proxy test, empty = direct); /code-review: 2 nits fixed, 1 no change; /security-review: 0.

@@ -31,6 +31,8 @@ SQLite DB at `/app/cache/comics.db`, managed by SQLAlchemy (`web/models.py`).
   issue is found — via `metron_refresh.run_refresh(force=True, skip_titles=False)`. Metron is otherwise only
   hit by explicit user actions (Add-Series search — API-first, cache only on error — "Fetch from Metron",
   manual/bulk refresh, reading-list search). Request handlers call Metron with `block=False`.
+- **Metron proxy:** env-only `METRON_PROXY_URL` (empty = direct) routes only `metron_client.get` through a proxy
+  (passed per request, so an env `HTTPS_PROXY` can't override it). For an IP blocked by metron.cloud.
 - **Opt-in Haiku name fallback** (`comic_search/llm_match.py`, env-only `ANTHROPIC_API_KEY` / `ANTHROPIC_MODEL`
   default `claude-haiku-5-5`): in `worker._search_for_issue`, only when the deterministic title match found
   nothing but posts with the right issue number exist, the model picks which (if any) is the same series.

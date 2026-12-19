@@ -63,6 +63,10 @@ PGID = int(os.getenv("PGID", 1000))
 METRON_BASE_URL = "https://metron.cloud/api"
 METRON_USER = os.getenv("METRON_USER", "")
 METRON_PASS = os.getenv("METRON_PASS", "")
+# Optional proxy for Metron API calls only (e.g. http://user:pass@host:port) —
+# for when the server's IP is blocked by metron.cloud. Empty = direct. http(s)://
+# proxies only (no SOCKS). Cover images are loaded by the browser, not proxied.
+METRON_PROXY_URL = os.getenv("METRON_PROXY_URL", "")
 
 # Komga read-list push (optional). Unset → the push route returns 400 and the UI
 # hides the button. KOMGA_URL has no trailing slash (e.g. http://komga:25600).
