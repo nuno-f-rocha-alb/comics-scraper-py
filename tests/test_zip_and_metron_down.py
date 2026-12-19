@@ -13,6 +13,7 @@ import requests
 
 import downloader.process_downloaded_comic as proc
 import metadata.metron_client as mc
+import util
 
 
 def _zip(path):
@@ -27,6 +28,46 @@ def test_zip_download_is_installed_as_cbz(tmp_path, monkeypatch):
     out = proc.process_downloaded_comic(("Marvel", "Mrs. Deadpool", "2015"), str(src), "2")
     assert out == str(tmp_path / "Mrs. Deadpool #002 (2015).cbz")
     assert os.path.isfile(out) and not src.exists()
+
+
+def _wrap(path, inner_name, inner_bytes, xml=None):
+    with zipfile.ZipFile(path, "w") as z:
+        z.writestr(inner_name, inner_bytes)
+        if xml:
+            z.writestr("ComicInfo.xml", xml)
+
+
+def _inner_zip_bytes(tmp_path):
+    p = tmp_path / "_inner.zip"
+    _zip(p)
+    return p.read_bytes()
+
+
+def test_zip_wrapping_a_cbr_is_unwrapped(tmp_path):
+    src = tmp_path / "A-Force #005 (2015).zip"
+    _wrap(src, "A-Force 005 (2016) GetComics.INFO.cbr", b"Rar!\x1a\x07\x01\x00fake")
+    out = util.unwrap_download(str(src))
+    assert out.endswith("A-Force #005 (2015).cbr")
+    assert open(out, "rb").read().startswith(b"Rar!") and not src.exists()
+
+
+def test_zip_wrapping_a_zip_named_cbr_becomes_cbz(tmp_path):
+    src = tmp_path / "X #001 (2015).zip"
+    _wrap(src, "X 001.cbr", _inner_zip_bytes(tmp_path))
+    out = util.unwrap_download(str(src))
+    assert out.endswith("X #001 (2015).cbz")
+    with zipfile.ZipFile(out) as z:
+        assert z.namelist() == ["001.jpg"]
+
+
+def test_library_cbz_wrapping_a_cbz_is_repaired_keeping_comicinfo(tmp_path):
+    p = tmp_path / "Y #002 (2015).cbz"
+    _wrap(p, "Y 002.cbz", _inner_zip_bytes(tmp_path), xml=b"<ComicInfo/>")
+    assert util.repair_nested_cbz(str(p)) is True
+    with zipfile.ZipFile(p) as z:
+        assert sorted(z.namelist()) == ["001.jpg", "ComicInfo.xml"]
+    assert util.repair_nested_cbz(str(p)) is False      # already fine
+    assert sorted(os.listdir(tmp_path)) == ["Y #002 (2015).cbz", "_inner.zip"]
 
 
 def test_cbz_passes_through_untouched(tmp_path, monkeypatch):

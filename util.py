@@ -96,6 +96,70 @@ def convert_cbr_to_cbz(cbr_path):
     return cbz_path
 
 
+def _nested_archive_name(zf):
+    """Name of the single archive a zip wraps (besides our ComicInfo.xml), else None."""
+    names = [i.filename for i in zf.infolist()
+             if not i.is_dir() and os.path.basename(i.filename).lower() != "comicinfo.xml"]
+    if len(names) == 1 and names[0].lower().endswith((".cbr", ".cbz", ".rar", ".zip")):
+        return names[0]
+    return None
+
+
+def unwrap_download(path):
+    """Normalise a downloaded .zip to a real comic archive and return its new path.
+
+    getcomics serves ".zip" files that are a container around a single .cbr/.cbz (not
+    the pages). Extract the inner archive next to `path` (.cbz if it is a zip, else
+    .cbr), drop the container. A .zip that really holds the pages is just renamed .cbz.
+    Non-.zip paths pass through unchanged."""
+    if not path.lower().endswith(".zip"):
+        return path
+    base = os.path.splitext(path)[0]
+    with zipfile.ZipFile(path) as zf:
+        inner = _nested_archive_name(zf)
+        if inner is None:
+            os.replace(path, base + ".cbz")
+            return base + ".cbz"
+        tmp = path + ".unwrap"
+        with zf.open(inner) as src, open(tmp, "wb") as dst:
+            shutil.copyfileobj(src, dst)
+    out = base + (".cbz" if zipfile.is_zipfile(tmp) else ".cbr")
+    os.remove(path)
+    os.replace(tmp, out)
+    return out
+
+
+def repair_nested_cbz(path):
+    """Fix a library .cbz that wraps a single .cbr/.cbz (a getcomics .zip wrongly renamed
+    .cbz): replace it by the real comic archive, keeping the ComicInfo.xml we wrote.
+    Returns True if repaired, False if `path` was fine. The original is only replaced
+    after the new file is complete."""
+    with zipfile.ZipFile(path) as zf:
+        if _nested_archive_name(zf) is None:
+            return False
+        xml = next((zf.read(i) for i in zf.infolist()
+                    if os.path.basename(i.filename).lower() == "comicinfo.xml"), None)
+    work = os.path.join(os.path.dirname(path), "." + "repair-" + os.path.splitext(os.path.basename(path))[0] + ".zip")
+    result = None
+    try:
+        shutil.copyfile(path, work)
+        result = unwrap_download(work)
+        if result.lower().endswith(".cbr"):
+            result = convert_cbr_to_cbz(result)
+            if not os.path.exists(result) or os.path.exists(os.path.splitext(result)[0] + ".cbr"):
+                raise IOError("cbr→cbz conversion incomplete")
+        if xml is not None:
+            with zipfile.ZipFile(result, "a") as z:
+                if not any(os.path.basename(n).lower() == "comicinfo.xml" for n in z.namelist()):
+                    z.writestr("ComicInfo.xml", xml)
+        os.replace(result, path)
+        return True
+    finally:
+        for f in (work, work + ".unwrap", result, os.path.splitext(work)[0] + ".cbr", os.path.splitext(work)[0] + ".cbz"):
+            if f and f != path and os.path.exists(f):
+                os.remove(f)
+
+
 def ensure_cbz(path):
     """Return a .cbz path for `path`, converting a .cbr in place if needed.
 

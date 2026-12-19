@@ -540,3 +540,12 @@ Fix: posts sorted earliest-year first and one post per (regular|annual, `norm_is
 duplicates are logged and ignored. Issues that exist only in a later volume still download.
 **Not repaired:** files already installed from such collisions (see wiki: re-check those series).
 Gate: 195 pytest (+2); /code-review: 1 pre-existing (installed files), 1 nit.
+
+## §21 — unwrap-zip-container (correction of §19)
+
+§19 renamed getcomics `.zip` → `.cbz`, but those zips are **containers around a single `.cbr`** (NanaZip showed
+`A-Force 005 (2016) GetComics.INFO.cbr` + our `ComicInfo.xml`), so the installed `.cbz` had no pages. Now
+`util.unwrap_download` extracts the inner archive (zip magic → `.cbz`, else `.cbr` → existing cbr→cbz conversion);
+a `.zip` that really holds pages is still just renamed. `util.repair_nested_cbz` + `repair_nested_cbz.py [--dry-run]`
+fix files already installed by §19 (keeps our ComicInfo.xml; original replaced only after the new file is complete).
+Gate: 198 pytest (+3: unwrap rar, unwrap zip-named-cbr, repair); /code-review: 2 nits (real RAR only in prod).

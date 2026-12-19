@@ -2,17 +2,13 @@ import os
 from config import *
 from metadata.get_comic_metadata import get_comic_metadata
 from metadata.tag_cbz_file import tag_cbz_file
-from util import convert_cbr_to_cbz
+from util import convert_cbr_to_cbz, unwrap_download
 
 
 def process_downloaded_comic(entry, file_path, issue_number):
-    # getcomics often serves plain .zip — the same archive as .cbz, but the library
-    # scan and the scraper's existence check only know .cbz/.cbr, so an installed
-    # .zip showed as Missing and was re-downloaded every run.
-    if file_path.lower().endswith(".zip"):
-        cbz_path = os.path.splitext(file_path)[0] + ".cbz"
-        os.replace(file_path, cbz_path)
-        file_path = cbz_path
+    # getcomics serves ".zip" that wraps a single .cbr/.cbz (or, rarely, the pages):
+    # unwrap to a real .cbz/.cbr so the library scan and tagging see actual pages.
+    file_path = unwrap_download(file_path)
 
     # Convert .cbr to .cbz if necessary. A partial conversion keeps the source
     # .cbr — fail rather than install a .cbz with missing pages.
