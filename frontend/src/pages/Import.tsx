@@ -38,14 +38,12 @@ export function Import() {
   const listId = Number(params.get("list")) || 0
   const [rows, setRows] = useState<Row[]>([])
   const [uploading, setUploading] = useState<string[]>([])
-  const [committed, setCommitted] = useState(false)
   const fileInput = useRef<HTMLInputElement>(null)
 
   const list = useQuery({ queryKey: ["reading-list", listId], queryFn: () => getReadingListDetail(listId), enabled: listId > 0 })
   const status = useQuery({
     queryKey: ["import-status"],
     queryFn: getImportStatus,
-    enabled: committed,
     refetchInterval: (q) => (q.state.data?.running === false ? false : 1500),
   })
   // every library series, so a file can go to one the filename didn't match by name
@@ -117,7 +115,6 @@ export function Import() {
       await commitImport(ready.map((r) => itemOf(r)!))
       // the server forgets the previous batch's results on commit — drop those rows too
       setRows((rs) => rs.filter((r) => !results.has(r.token)))
-      setCommitted(true)
       status.refetch()
     } catch (e) {
       toast.error((e as Error).message)
@@ -257,6 +254,11 @@ export function Import() {
         <Button onClick={() => void confirm()} disabled={ready.length === 0 || status.data?.running} className="min-h-11">
           Import {ready.length} file{ready.length === 1 ? "" : "s"}
         </Button>
+        {status.data?.running && (
+          <span className="flex items-center gap-1.5 text-sm text-muted-foreground">
+            <Loader2 className="size-4 animate-spin" /> Another import is still running…
+          </span>
+        )}
         {listId > 0 && <Link to={`/reading-lists/${listId}`} className="text-sm text-muted-foreground hover:underline">Back to the list</Link>}
       </div>
     </>
