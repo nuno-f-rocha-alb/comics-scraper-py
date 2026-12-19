@@ -200,6 +200,9 @@ class ReadingListItem(Base):
     cover_year: Mapped[int | None] = mapped_column(Integer, nullable=True)
     cv_issue_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     cv_series_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    # True once the linker resolved the series from this item's own Metron issue: its name may then
+    # legitimately differ from the series' name, so the mislink heal must leave it alone.
+    link_checked: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="0")
     # Local Series this item maps to, once created/matched.
     series_id: Mapped[int | None] = mapped_column(
         Integer, ForeignKey("series.id", ondelete="SET NULL"), nullable=True

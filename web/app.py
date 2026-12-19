@@ -2386,7 +2386,7 @@ def _unlink_mislinked_items(db: Session, rl: ReadingList) -> int:
         .all()
     )
     for it, s in rows:
-        if not it.series_name:
+        if not it.series_name or it.link_checked:
             continue
         same_name = _norm_series_name(it.series_name) in (
             _norm_series_name(s.series_name), _norm_series_name(strip_year_suffix(s.series_name)))
@@ -2455,6 +2455,7 @@ def _link_reading_list_items(db: Session, rl: ReadingList, block: bool = False) 
             it.series_id = s.id
             it.metron_series_id = s.metron_series_id
             it.cv_series_id = s.comicvine_volume_id
+            it.link_checked = True  # resolved by name+year locally or by its own Metron issue: the heal skips it
             if not (may_monitor and (monitor_all or it.issue_type in selected)):
                 continue
             num = norm_issue_number(it.number)
@@ -2896,4 +2897,5 @@ if os.path.isdir(os.path.join(SPA_DIST, "assets")):
         # serve root-level static files (vite.svg, favicon); else the SPA shell
         if full_path and candidate.startswith(_spa_root) and os.path.isfile(candidate):
             return FileResponse(candidate)
-        return FileResponse(os.path.join(SPA_DIST, "index.html"))
+        # no-cache: the shell must revalidate so a deploy's new hashed bundle is picked up (assets/ are immutable by hash)
+        return FileResponse(os.path.join(SPA_DIST, "index.html"), headers={"Cache-Control": "no-cache"})

@@ -451,3 +451,25 @@ def test_series_named_with_year_suffix_is_not_unlinked(client, db, patch_metron)
                            series_year=2015, number="1", series_id=s.id, metron_series_id=77)); db.commit()
     patch_metron(lambda _fn, *a, **k: pytest.fail("no Metron call expected"))
     assert appmod._unlink_mislinked_items(db, rl) == 0
+
+
+def test_legit_name_difference_is_checked_once_not_relinked_every_pass(client, db, patch_metron):
+    """'DC K.O.: Red Hood vs. Joker' (issue's series name) vs 'DC K.O. - The Joker vs. Red Hood' (Metron series):
+    the first pass resolves it through the issue; later passes must not unlink and re-ask Metron."""
+    rl = ReadingList(metron_id=9, name="DC K.O."); db.add(rl); db.commit()
+    db.add(ReadingListItem(reading_list_id=rl.id, order=1, issue_type="Core Issue", metron_issue_id=7001,
+                           series_name="DC K.O.: Red Hood vs. Joker", series_year=2026, number="1")); db.commit()
+    calls = []
+
+    def fake_get(_fn, *args, block=True, **params):
+        calls.append(_fn)
+        if _fn == "issue": return {"series": {"id": 60}}
+        return _series_detail(60, "DC K.O. - The Joker vs. Red Hood", pub="DC", year=2026)
+
+    patch_metron(fake_get)
+    assert appmod._link_reading_list_items(db, rl, block=True) == 0
+    n = len(calls)
+    assert appmod._link_reading_list_items(db, rl, block=True) == 0   # second pass: nothing to do
+    assert len(calls) == n
+    db.expire_all()
+    assert db.query(ReadingListItem).one().series_id is not None
