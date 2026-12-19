@@ -2805,6 +2805,10 @@ def api_suggestions(db: Session = Depends(get_db)):
     ]}
 
 
+from web import importer as _importer  # noqa: E402  (needs the helpers defined above)
+app.include_router(_importer.router)
+
+
 # ── React SPA (the UI) ───────────────────────────────────────────────────────
 # Served at the root. Hashed assets via StaticFiles at /assets; every other
 # non-API path falls back to index.html for client-side routing. Registered

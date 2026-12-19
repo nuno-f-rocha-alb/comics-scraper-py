@@ -487,3 +487,28 @@ selected types** are monitored (never the whole series); a series created with n
 **Gate:** 157 pytest (+2: rate-limited add → background link → only core issues monitored; local series link
 past the limit), frontend build+lint clean, /code-review: 1 important + 1 nit fixed, 2 nits deferred
 (permanently unmatched series re-searched per restart/night + UI polls while any stays unlinked).
+
+## §18 — reading-list-filter-import (series filter by reading list + manual comic import)
+
+(1) `SeriesList` gets a "Reading list" filter (`?list=<id>`, SPA-only: list items already carry `series_id`).
+(2) **Import** (`web/importer.py`, `/import` page, "Import missing issues" button on a list): per-file streamed
+`PUT /api/import/upload` (no `python-multipart`, removed in §14) → staged as `.downloads/import/<token>/source.<ext>`
+(client filename never on disk; ext from magic `PK`/`Rar!`; 1 GiB cap; 24 h purge; 507 on low disk) → detection
+(ComicInfo.xml ≤1 MiB, else filename) → local series match / Metron candidates / issue title+date (`block=False`) →
+preview + edit → `POST /api/import/commit` runs a background batch: create series if needed (**paused, nothing
+monitored**; existing series untouched), `expected_filename` → `process_downloaded_comic` → `install_to_library`,
+then links unlinked reading-list items locally. Re-checks "already in library" at install time; `overwrite` removes
+the old same-number file(s). `.cbr` is size/entry-capped before conversion (rar-bomb guard).
+Advisor 1/3 (12 corrections, all applied): worker's staging wipe only `os.remove`d files so `import/` orphans stayed
+(now `_wipe_staging` rmtrees dirs); traversal via client names; token registry under a lock with 409s; etc.
+**Security review:** `sanitize_filename` leaves dots, so `new_series.publisher=".."` would install a client-supplied
+archive one level above the library → rejected in commit, and `create_series_directory` now refuses any folder
+that leaves `COMICS_BASE_DIR` (lexical check; protects downloads and `POST /api/series` too). Not changed:
+`sanitize_filename` itself (stripping trailing dots would rename existing `M.O.D.O.K.`-style folders).
+**/code-review (high):** 3 important (commit race wedging `_running`, finished tokens counting toward the 50 cap,
+duplicate tokens) + 2 nits fixed; deferred: year-less series dir mismatch (`Name ()` vs `Name (None)`, shared
+with downloads), empty paused series after a failed conversion.
+**Gate:** 190 pytest (+31: detection, upload guards, pipeline, paused/untouched monitoring, overwrite, races,
+traversal), frontend build+lint clean, live against the mock (filter narrows 6→1, upload→preview→import→done).
+Ops: a reverse proxy in front must allow large bodies (nginx `client_max_body_size`) for uploads. Batch status is
+in memory (lost on restart; staged files are wiped on start).

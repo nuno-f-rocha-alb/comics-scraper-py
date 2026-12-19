@@ -364,6 +364,21 @@ def _run() -> None:
             _q.task_done()
 
 
+def _wipe_staging(staging: str) -> None:
+    """Delete everything in staging, incl. import/<token>/ dirs of interrupted uploads."""
+    import shutil
+    for f in os.listdir(staging):
+        path = os.path.join(staging, f)
+        try:
+            if os.path.isdir(path):
+                shutil.rmtree(path)
+            else:
+                os.remove(path)
+            logging.info("Removed staging orphan: %s", f)
+        except OSError as exc:
+            logging.warning("Could not remove staging orphan %s: %s", f, exc)
+
+
 def start() -> None:
     global _thread
 
@@ -372,12 +387,7 @@ def start() -> None:
     # the worker thread starts so it can't race a fresh download into staging.
     from util import staging_dir
     staging = staging_dir()
-    for f in os.listdir(staging):
-        try:
-            os.remove(os.path.join(staging, f))
-            logging.info("Removed staging orphan: %s", f)
-        except OSError as exc:
-            logging.warning("Could not remove staging orphan %s: %s", f, exc)
+    _wipe_staging(staging)
 
     _thread = threading.Thread(target=_run, daemon=True, name="download-worker")
     _thread.start()

@@ -14,6 +14,7 @@ import {
   Rss,
   Sun,
   Terminal,
+  Upload,
 } from "lucide-react"
 import { useQuery } from "@tanstack/react-query"
 import { applyTheme, getInitialTheme, type Theme } from "@/lib/theme"
@@ -29,6 +30,7 @@ const NAV = [
     match: (p: string) => p === "/series" || (p.startsWith("/series/") && p !== "/series/add"),
   },
   { to: "/series/add", label: "Add Series", icon: PlusCircle, match: (p: string) => p === "/series/add" },
+  { to: "/import", label: "Import", icon: Upload, match: (p: string) => p.startsWith("/import") },
   { to: "/reading-lists", label: "Reading Lists", icon: BookMarked, match: (p: string) => p.startsWith("/reading-lists") },
   { to: "/calendar", label: "Calendar", icon: CalendarDays, match: (p: string) => p.startsWith("/calendar") },
   { to: "/releases", label: "Releases", icon: Rss, match: (p: string) => p.startsWith("/releases") },

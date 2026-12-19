@@ -126,6 +126,11 @@ def create_series_directory(entry):
     """Creates a directory path based on publisher, series title, and year."""
     publisher_dir = str(os.path.join(COMICS_BASE_DIR, sanitize_filename(entry[0])))
     series_dir = os.path.join(publisher_dir, f"{sanitize_filename(entry[1])} ({entry[2]})")
+    # sanitize_filename leaves dots alone, so a publisher of ".." would climb out
+    # of the library. Lexical check (not realpath: library folders may be symlinks).
+    base = os.path.normpath(COMICS_BASE_DIR)
+    if os.path.commonpath([base, os.path.normpath(series_dir)]) != base:
+        raise ValueError(f"Series folder escapes the library: {series_dir!r}")
     is_new = not os.path.exists(series_dir)
     os.makedirs(series_dir, exist_ok=True)
 

@@ -18,6 +18,8 @@ import {
 } from "lucide-react"
 import {
   getMetronRefreshStatus,
+  getReadingListDetail,
+  getReadingLists,
   getSeriesOverview,
   postJSON,
   startMetronRefresh,
@@ -78,6 +80,19 @@ export function SeriesList() {
     queryFn: getSeriesOverview,
   })
   const [params, setParams] = useSearchParams()
+  const lists = useQuery({ queryKey: ["reading-lists"], queryFn: getReadingLists })
+  const listId = Number(params.get("list")) || 0
+  // Series of the chosen reading list (items carry the linked series_id).
+  const listDetail = useQuery({
+    queryKey: ["reading-list", listId],
+    queryFn: () => getReadingListDetail(listId),
+    enabled: listId > 0,
+  })
+  const listSeriesIds = useMemo(
+    () => (listId && listDetail.data ? new Set(listDetail.data.items.map((i) => i.series_id)) : null),
+    [listId, listDetail.data],
+  )
+  const listUnlinked = listDetail.data?.items.filter((i) => !i.series_id).length ?? 0
   const [selected, setSelected] = useState<Set<number>>(new Set())
 
   const q = params.get("q") ?? ""
@@ -105,6 +120,7 @@ export function SeriesList() {
     const filtered = allSeries.filter((s) => {
       if (needle && !s.series_name.toLowerCase().includes(needle)) return false
       if (publisher && s.publisher !== publisher) return false
+      if (listSeriesIds && !listSeriesIds.has(s.id)) return false  // null while the list is loading
       if (status === "monitored" && !s.enabled) return false
       if (status === "paused" && s.enabled) return false
       return true
@@ -121,9 +137,9 @@ export function SeriesList() {
       return dir === "asc" ? cmp : -cmp
     })
     return filtered
-  }, [allSeries, q, publisher, status, sort])
+  }, [allSeries, q, publisher, status, sort, listSeriesIds])
 
-  const filtersActive = !!(q || publisher || status || sort !== "name-asc")
+  const filtersActive = !!(q || publisher || status || listId || sort !== "name-asc")
 
   const toggleSelect = (id: number) =>
     setSelected((prev) => {
@@ -285,6 +301,21 @@ export function SeriesList() {
                 ))}
               </SelectContent>
             </Select>
+            {(lists.data?.reading_lists.length ?? 0) > 0 && (
+              <Select value={listId ? String(listId) : "all"} onValueChange={(v) => setParam("list", v === "all" ? "" : v)}>
+                <SelectTrigger className="h-9 w-[190px]" aria-label="Filter by reading list">
+                  <SelectValue placeholder="All reading lists" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">All reading lists</SelectItem>
+                  {lists.data?.reading_lists.map((l) => (
+                    <SelectItem key={l.id} value={String(l.id)}>
+                      {l.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            )}
             <Select value={status || "all"} onValueChange={(v) => setParam("status", v === "all" ? "" : v)}>
               <SelectTrigger className="h-9 w-[130px]" aria-label="Filter by status">
                 <SelectValue placeholder="All status" />
@@ -323,6 +354,12 @@ export function SeriesList() {
               </Button>
             )}
           </div>
+
+          {listUnlinked > 0 && (
+            <p className="mb-2 text-sm text-muted-foreground">
+              {listUnlinked} issue{listUnlinked === 1 ? "" : "s"} of “{listDetail.data?.name}” {listUnlinked === 1 ? "has" : "have"} no series yet.
+            </p>
+          )}
 
           {/* Grid */}
           {visible.length === 0 ? (

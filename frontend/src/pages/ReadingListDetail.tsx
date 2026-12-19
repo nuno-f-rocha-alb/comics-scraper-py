@@ -1,7 +1,7 @@
 import { Link, useNavigate, useParams } from "react-router-dom"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
-import { ArrowLeft, Download, RefreshCw, Trash2, UploadCloud } from "lucide-react"
+import { ArrowLeft, Download, RefreshCw, Trash2, Upload, UploadCloud } from "lucide-react"
 import {
   getReadingListDetail, cblDownloadUrl, resyncReadingList, deleteReadingList,
   getKomgaStatus, pushReadingListToKomga, type RLItemStatus,
@@ -80,6 +80,9 @@ export function ReadingListDetail() {
                 <UploadCloud className="size-4" /> {push.isPending ? "Pushing…" : "Push to Komga"}
               </Button>
             )}
+            <Button asChild variant="outline" size="sm">
+              <Link to={`/import?list=${rlId}`}><Upload className="size-4" /> Import missing issues</Link>
+            </Button>
             <Button variant="outline" size="sm" onClick={() => resync.mutate()} disabled={resync.isPending}>
               <RefreshCw className="size-4" /> Re-sync
             </Button>

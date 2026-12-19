@@ -473,3 +473,58 @@ export const pushReadingListToKomga = (id: number) =>
   postJSON<{ created: boolean; matched: number; unmatched: string[]; readlist_id: string | null }>(
     `/api/reading-lists/${id}/push-komga`, {},
   )
+
+// ── Import (manual comic upload) ───────────────────────────────────────────
+export interface ImportLocal { id: number; publisher: string; name: string; year: number | null }
+export interface ImportMeta { title: string; store_date: string }
+export interface ImportRow {
+  token: string
+  filename: string
+  detected: { series: string; number: string | null; year: number | null; publisher: string | null; source: string }
+  match: {
+    series_id: number | null
+    metron_series_id: number | null
+    local: ImportLocal[]
+    metron: MetronResult[]
+    rate_limited: boolean
+  }
+  metadata: ImportMeta | null
+  exists: string | null
+  number_valid: boolean
+}
+export interface ImportResolved { series_id: number | null; metadata: ImportMeta | null; exists: string | null }
+export type ImportCommitItem = {
+  token: string
+  number: string
+  series_id?: number
+  metron_series_id?: number
+  new_series?: { publisher: string; series_name: string; year: number }
+  overwrite?: boolean
+}
+export interface ImportStatus {
+  running: boolean
+  items: { token: string; filename: string; status: "queued" | "processing" | "done" | "skipped" | "error"; final: string | null; detail: string | null }[]
+}
+
+// Import errors carry a useful FastAPI `detail` (size, magic, 409…) — surface it.
+async function importHttp<T>(url: string, init?: RequestInit): Promise<T> {
+  const r = await fetch(url, init)
+  if (!r.ok) {
+    const body = await r.json().catch(() => null)
+    const d = body?.detail
+    throw new Error(typeof d === "string" ? d : `${r.status} ${r.statusText}`)
+  }
+  return r.json() as Promise<T>
+}
+export const uploadImportFile = (file: File) =>
+  importHttp<ImportRow>(`/api/import/upload?filename=${encodeURIComponent(file.name)}`, { method: "PUT", body: file })
+export const resolveImport = (token: string, body: { series_id?: number; metron_series_id?: number; number: string }) =>
+  importHttp<ImportResolved>(`/api/import/${token}/resolve`, {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+  })
+export const discardImport = (token: string) => importHttp<{ ok: boolean }>(`/api/import/${token}`, { method: "DELETE" })
+export const commitImport = (items: ImportCommitItem[]) =>
+  importHttp<{ started: boolean }>("/api/import/commit", {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ items }),
+  })
+export const getImportStatus = () => importHttp<ImportStatus>("/api/import/status")

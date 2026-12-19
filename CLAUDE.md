@@ -58,6 +58,13 @@ Local files scanned from `/app/comics/{publisher}/{series_name} ({year})/` for `
 Issue numbers extracted via regex `#(\d+(?:\.\d+)?)`, normalised with `norm_issue_number`.
 Status: **Downloaded** (local match) → **Upcoming** (future date) → **Missing** (past date) → **TBA** (no date).
 
+## Manual import (§18)
+`web/importer.py` + `/import` page: upload `.cbz/.cbr` (streamed `PUT`, no multipart dep) → detect series/number
+(ComicInfo, else filename) → match local/Metron → preview → commit installs via the normal staging pipeline.
+Series created by an import are **paused, unmonitored**; existing series are never re-monitored. Staging lives in
+`.downloads/import/<token>/` (client filename never used on disk). `create_series_directory` refuses folders that
+leave the library. Series list filters by reading list via `?list=<id>` (SPA-only).
+
 ## Reading lists (§7) ✅ Phase A
 Search Metron reading lists, add one → creates/finds the series and monitors **only** the issues the list
 needs (filtered by `issue_type`: Core/Tie-In/Prologue/Epilogue), exports a **CBL** for Komga import, and can
