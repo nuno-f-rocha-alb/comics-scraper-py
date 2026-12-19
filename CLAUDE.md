@@ -72,6 +72,10 @@ FastAPI JSON API (`/api/*` + `/health`, all in `web/app.py`) + the React SPA (se
 Schema changes go through `migrate_columns()` in `database.py` (ALTER TABLE — safe for existing DBs).
 Deleting a series also deletes its MonitoredIssue/DownloadJob rows (`_delete_series`; SQLite reuses rowids).
 
+**Download all missing** (series page): `POST /api/series/{id}/download-missing` queues every *Missing* regular issue from the
+cached list (no Metron call; ignores monitoring/`issue_min`/pause; annuals excluded). Shares `_enqueue_issue_download` with the
+single-issue route.
+
 ### Issue status logic (detail page)
 Local files scanned from `/app/comics/{publisher}/{series_name} ({year})/` for `.cbz`/`.cbr`.
 Issue numbers extracted via regex `#(\d+(?:\.\d+)?)`, normalised with `norm_issue_number`.

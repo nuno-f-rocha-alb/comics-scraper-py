@@ -196,6 +196,8 @@ export const downloadIssue = (id: number, number: string | number, url?: string)
     `/api/series/${id}/issues/${iss(number)}/download${url ? `?url=${encodeURIComponent(url)}` : ""}`,
     { method: "POST" },
   )
+export const downloadMissing = (id: number) =>
+  http<{ missing: number; queued: number }>(`/api/series/${id}/download-missing`, { method: "POST" })
 export const deleteIssue = (id: number, number: string | number, type: IssueType) =>
   http<{ ok: boolean }>(`/api/series/${id}/issues/${iss(number)}?type=${type}`, { method: "DELETE" })
 export const bulkDeleteIssues = (id: number, items: { number: string | number; type: IssueType }[]) =>

@@ -653,3 +653,13 @@ their series' (a `(YYYY)` suffix is tolerated) and relinks them. Monitored rows 
 issue's id) stays wrong — use the series id.
 Gate: 254 pytest (+3: wrong-series regression red→green, heal, suffix tolerated; two fixtures moved from search to issue
 replies); /code-review high: 2 important fixed, 1 nit skipped.
+
+## §30 — "Download all missing" on the series page
+
+`POST /api/series/{id}/download-missing` queues a manual job for every regular issue the detail page shows as **Missing**
+(released, not on disk; from the cached issue list — `block=False`, never waits on Metron: 429 when rate-limited, 400 without
+a Metron id). Explicit click, so monitoring, `issue_min` and paused state are not consulted; annuals are not included.
+Per-issue logic extracted to `_enqueue_issue_download` (shared with the single-issue route; '001'==='1' dedup against
+queued/downloading jobs, so re-clicking is idempotent). SPA: outline button "Download all missing (N)" next to "Refresh from Metron"
+(only when N>0) with a confirm. Gate: 257 pytest (+3), `npm run build` + lint clean, UI verified on the mock API; /code-review
+high: 2 nits (one commit per job; by-design semantics), none blocking.
