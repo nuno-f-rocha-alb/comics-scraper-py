@@ -51,6 +51,9 @@ COMICS_BASE_DIR = "comics"
 STAGING_SUBDIR = ".downloads"
 API_KEY = os.getenv("COMICVINE_API_KEY", "")
 BASE_URL = "https://comicvine.gamespot.com/api"
+# Simyan's HTTP cache + rate-limit buckets (SQLite). Persistent, next to the other caches
+# (its default, ~/.cache, would be lost on every container recreate).
+COMICVINE_CACHE_DIR = os.path.join(os.path.dirname(CACHE_FILE_PATH), "simyan")
 
 # Define a User-Agent
 HEADERS_APP = {

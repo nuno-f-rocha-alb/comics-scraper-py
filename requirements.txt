@@ -4,9 +4,10 @@ comicapi==3.2.0
 fastapi==0.162.0
 pillow==11.0.0
 rarfile==4.2
-requests==2.32.4
+requests==2.34.2
 sqlalchemy==2.0.40
 tqdm==4.67.0
 tqdm-loggable==0.2.0
 uvicorn[standard]==0.34.0
 mokkari==5.3.0
+Simyan==4.2.0
