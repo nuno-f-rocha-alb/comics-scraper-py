@@ -1,5 +1,6 @@
 """series_name carrying '(YYYY)' must still match getcomics '<name> #N (YYYY)' posts;
 mid-body drops (BrokenPipe / short body) are transient."""
+import pytest
 import requests
 
 import web.worker as worker
@@ -92,3 +93,24 @@ def test_search_matches_curly_apostrophe_post(monkeypatch):
         "absolute cassandra cain - the shadow's hand", "1", "1", None,
     )
     assert url.endswith("absolute-cassandra-cain-the-shadows-hand-1-2026/")
+
+
+def _page(titles):
+    class _R:
+        status_code = 200
+        text = "".join(f'<div class="post-info"><h1 class="post-title"><a href="https://getcomics.org/{i}">{t}</a></h1></div>'
+                       for i, t in enumerate(titles))
+    return _R()
+
+
+def test_exact_name_search_takes_the_series_own_year_not_the_newest_volume(monkeypatch):
+    """getcomics lists newest first: 'Spider-Verse #1 (2019)' came before the 2015 run's post and won."""
+    monkeypatch.setattr("requests.get", lambda *a, **k: _page(["Spider-Verse #1 (2019)", "Spider-Verse #1 (2015)"]))
+    url, title = worker._search_for_issue("Spider-Verse", "spider-verse", "1", "1", None, series_year="2015")
+    assert title == "Spider-Verse #1 (2015)"
+
+
+def test_exact_name_search_with_only_another_volume_is_not_found(monkeypatch):
+    monkeypatch.setattr("requests.get", lambda *a, **k: _page(["Spider-Verse #1 (2019)"]))
+    with pytest.raises(Exception, match="not found"):
+        worker._search_for_issue("Spider-Verse", "spider-verse", "1", "1", None, series_year="2015")

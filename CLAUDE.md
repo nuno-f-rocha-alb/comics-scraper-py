@@ -16,6 +16,8 @@ SQLite DB at `/app/cache/comics.db`, managed by SQLAlchemy (`web/models.py`).
 ### Series tuple shape (used internally by scraper)
 `(publisher, series_name, year, cv_id, annual_cv_id, metron_series_id, getcomics_search_name, issue_min, total_issues)`
 - `[6] getcomics_search_name` overrides `[1] series_name` as the getcomics.org search term and cache key
+- getcomics posts of another volume's year never match: the worker's search and the RSS matcher apply `util.year_plausible`
+  (start-1 … start+1+n//10); the scraper drops posts older than the series year and takes the earliest year per issue.
 - A trailing `(YYYY)` on `series_name` is stripped (`util.strip_year_suffix`) before searching/matching
 
 ## Key decisions already made

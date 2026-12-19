@@ -691,3 +691,13 @@ year become an LLM candidate (`_year_plausible`: start-1 … start+1+n//10; unkn
 unchanged (pre-existing: it takes the first same-name post of any year). To repair a wrong file: delete the issue on the series
 page, then import the right file via Import.
 Gate: 267 pytest (+8: LLM never sees the 2026 post; year-plausibility table); /code-review high: 1 important fixed, 1 pre-existing skipped.
+
+## §34 — Year check on the exact-name paths (Spider-Verse 2015 downloaded the 2019 run)
+
+getcomics lists newest first and `_search_for_issue`'s exact-name branch took the first match of any year, so the 2015
+"Spider-Verse" got "Spider-Verse #1 (2019)". `util.year_plausible(post_year, series_year, n)` (start-1 … start+1+n//10, unknown =
+allowed — §33's helper, now shared) is applied to the worker's exact-name match (series year passed down) and to the RSS
+matcher (`_match_feed_entries` filtered candidates by it before binding, even a single candidate). The scheduled scraper was
+already safe: it drops posts older than the series year and takes the earliest year per issue. A wrong-year series now ends as
+"not found" rather than installing the wrong comic — fix the year via Edit if that happens.
+Gate: 270 pytest (+3: worker newest-first, worker only-other-volume, RSS other-year); /code-review high: 2 important fixed, 1 nit.

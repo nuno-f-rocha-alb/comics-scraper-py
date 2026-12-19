@@ -252,6 +252,19 @@ def normalize_title(title):
     return title.strip()
 
 
+def year_plausible(post_year, series_year, target_num) -> bool:
+    """False when a getcomics post's year is clearly another volume of the same name (a 2019 'Spider-Verse #1'
+    for the 2015 series). A run keeps its start year for a while (issues of a 2015 series are titled (2015),
+    (2016)…), so allow one year before the start and about one year per ~10 issues after. Anything unknown → True."""
+    try:
+        start = int(series_year)
+        post = int(post_year)
+        n = int(float(target_num))
+    except (TypeError, ValueError):
+        return True
+    return start - 1 <= post <= start + 1 + n // 10
+
+
 def fold_search_term(term):
     """Fold typographic quotes/dashes to ASCII before querying getcomics.org.
 

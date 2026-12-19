@@ -2054,7 +2054,7 @@ def _match_feed_entries(entries, db: Session) -> list[dict]:
     pub_date desc, each item describing whether we already have it locally
     or have a job in flight.
     """
-    from util import normalize_title, strip_year_suffix
+    from util import normalize_title, strip_year_suffix, year_plausible
 
     series_rows = db.query(Series).filter(Series.enabled == True).all()  # noqa: E712
     # Index by normalized name. A name can map to several enabled volumes (e.g.
@@ -2086,6 +2086,10 @@ def _match_feed_entries(entries, db: Session) -> list[dict]:
             continue
         norm = normalize_title(e.series_name)
         candidates = by_norm.get(norm)
+        if not candidates:
+            continue
+        # a post of another volume's year (e.g. "X #1 (2019)" for the 2015 run) never binds, single candidate or not
+        candidates = [c for c in candidates if year_plausible(e.year, c.year, e.issue_number)]
         if not candidates:
             continue
         if len(candidates) == 1:
