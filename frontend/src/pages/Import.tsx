@@ -4,7 +4,7 @@ import { useQuery } from "@tanstack/react-query"
 import { toast } from "sonner"
 import { CheckCircle2, Loader2, Search, Trash2, Upload, XCircle } from "lucide-react"
 import {
-  commitImport, discardImport, getImportStatus, getReadingListDetail, metronSearch, resolveImport,
+  commitImport, discardImport, getImportStatus, getReadingListDetail, listAllSeries, metronSearch, resolveImport,
   uploadImportFile, type ImportCommitItem, type ImportRow, type MetronResult,
 } from "@/lib/api"
 import { Button } from "@/components/ui/button"
@@ -48,6 +48,8 @@ export function Import() {
     enabled: committed,
     refetchInterval: (q) => (q.state.data?.running === false ? false : 1500),
   })
+  // every library series, so a file can go to one the filename didn't match by name
+  const library = useQuery({ queryKey: ["series-all"], queryFn: listAllSeries, staleTime: 60_000 })
   const results = new Map(status.data?.items.map((i) => [i.token, i]))
   const missing = list.data?.items.filter((i) => i.status === "missing" || i.status === "untracked") ?? []
 
@@ -74,6 +76,17 @@ export function Import() {
     resolveImport(r.token, { [kind === "local" ? "series_id" : "metron_series_id"]: Number(id), number })
       .then((x) => patch(r.token, { metadata: x.metadata, exists: x.exists }))
       .catch(() => patch(r.token, { metadata: null }))
+  }
+
+  const pickLibrary = (r: Row, v: string) => {
+    const s = library.data?.find((x) => String(x.id) === v)
+    if (!s) return
+    const local = r.match.local.some((l) => l.id === s.id)
+      ? r.match.local
+      : [...r.match.local, { id: s.id, publisher: s.publisher, name: s.series_name, year: s.year }]
+    const choice = `local:${s.id}`
+    patch(r.token, { choice, match: { ...r.match, local } })
+    refresh(r, choice, r.number)
   }
 
   const searchMetron = async (r: Row) => {
@@ -191,6 +204,16 @@ export function Import() {
                           <SelectItem key={`m${s.id}`} value={`metron:${s.id}`}>{s.name} ({s.year_began ?? "?"}) · {s.publisher ?? "?"} · Metron</SelectItem>
                         ))}
                         <SelectItem value="new">Create a new series…</SelectItem>
+                      </SelectContent>
+                    </Select>
+                    <Select value="" onValueChange={(v) => pickLibrary(r, v)}>
+                      <SelectTrigger className="h-9 w-[220px]" aria-label="Pick from library" disabled={!library.data?.length}>
+                        <SelectValue placeholder="Pick from library…" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {library.data?.map((s) => (
+                          <SelectItem key={s.id} value={String(s.id)}>{s.series_name} ({s.year ?? "?"}) · {s.publisher}</SelectItem>
+                        ))}
                       </SelectContent>
                     </Select>
                     <Input

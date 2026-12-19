@@ -140,6 +140,8 @@ export interface VerifyResult {
 
 export const getSeriesOverview = () => http<SeriesOverview>("/api/series/overview")
 
+export interface SeriesLite { id: number; publisher: string; series_name: string; year: number | null }
+export const listAllSeries = () => http<SeriesLite[]>("/api/series")
 export const getSeries = (id: number) => http<Series>(`/api/series/${id}`)
 
 export const updateSeries = (id: number, payload: SeriesUpdate) =>

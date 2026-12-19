@@ -80,6 +80,7 @@ Status: **Downloaded** (local match) → **Upcoming** (future date) → **Missin
 ## Manual import (§18)
 `web/importer.py` + `/import` page: upload `.cbz/.cbr` (streamed `PUT`, no multipart dep) → detect series/number
 (ComicInfo, else filename) → match local/Metron → preview → commit installs via the normal staging pipeline.
+Each row's series can also be picked from the whole library ("Pick from library…", `GET /api/series`) when the filename didn't match.
 Series created by an import are **paused, unmonitored**; existing series are never re-monitored. Staging lives in
 `.downloads/import/<token>/` (client filename never used on disk). `create_series_directory` refuses folders that
 leave the library. Series list filters by reading list via `?list=<id>` (SPA-only).
