@@ -701,3 +701,14 @@ matcher (`_match_feed_entries` filtered candidates by it before binding, even a 
 already safe: it drops posts older than the series year and takes the earliest year per issue. A wrong-year series now ends as
 "not found" rather than installing the wrong comic — fix the year via Edit if that happens.
 Gate: 270 pytest (+3: worker newest-first, worker only-other-volume, RSS other-year); /code-review high: 2 important fixed, 1 nit.
+
+## §35 — Worker search walks result pages (Spider-Verse #1 (2015) "not found")
+
+After §34 the 2015 "Spider-Verse" failed (`Issue #1 of 'Spider-Verse' not found`, jobs 521/522) although the post exists: the
+worker's search only read page 1 of getcomics' newest-first results, which held the 2019 run (previously masking this by
+taking it). `_search_for_issue._scan` now reads up to `SEARCH_MAX_PAGES` (15; 5 was not enough — the 2015 post is on page 8 of "Spider-Verse") pages per query (precise `Name #N`, then broad
+`Name`), stops at 404/"No Results"/an empty page/a repeated page/a page whose posts all predate the series (newest-first), waits 1 s between pages (`_page_delay`, patched out in
+tests) and honours cancellation. A truly missing issue now costs about one request per page back to the series' year (×2 queries) before "not found".
+Query order is now (1) `Name YYYY` (series start year; getcomics ranks that volume first → usually page 1; max 3 pages), (2) `Name #N`,
+(3) `Name`; the year query is skipped when the series has no year.
+Gate: 274 pytest (+4: year-first query; page 2 finds the older volume; repeated page stops the walk; walks past page 5 and ends at pre-series pages); /code-review high: 1 important fixed, 1 nit.

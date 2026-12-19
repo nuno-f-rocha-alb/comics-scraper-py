@@ -47,6 +47,13 @@ def _clean_tables():
         s.commit()
 
 
+@pytest.fixture(autouse=True)
+def _no_search_delay(monkeypatch):
+    """The worker waits between getcomics result pages; tests must not."""
+    import web.worker as worker
+    monkeypatch.setattr(worker, "_page_delay", lambda: None)
+
+
 @pytest.fixture
 def db():
     with SessionLocal() as s:
