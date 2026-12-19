@@ -115,6 +115,9 @@ def write_comicinfo(cbz_path: str, fields: dict) -> bool:
     success = comic.write_metadata(meta, 1)
     if success:
         logging.info("ComicInfo.xml updated: %s", cbz_path)
+        # a manual edit makes the machine-written MetronInfo.xml stale (and Komga may prefer it)
+        from metadata.metroninfo_io import remove_metroninfo
+        remove_metroninfo(cbz_path)
     else:
         logging.error("Failed to write ComicInfo.xml: %s", cbz_path)
     return bool(success)

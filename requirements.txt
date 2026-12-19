@@ -11,3 +11,4 @@ tqdm-loggable==0.2.0
 uvicorn[standard]==0.34.0
 mokkari==5.3.0
 Simyan==4.2.0
+xmlschema==4.3.2

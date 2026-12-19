@@ -2,6 +2,7 @@ from datetime import datetime
 from comicapi.comicarchive import ComicArchive
 from comicapi.genericmetadata import GenericMetadata
 from config import *
+from metadata.metroninfo_io import write_metroninfo
 
 
 def tag_cbz_file(cbz_path, metadata):
@@ -36,5 +37,6 @@ def tag_cbz_file(cbz_path, metadata):
 
     if comic.write_metadata(meta, 1):
         logging.info(f"Tagged {cbz_path} successfully.")
+        write_metroninfo(cbz_path, metadata)  # best-effort, never raises
     else:
         logging.error(f"Failed to tag {cbz_path}.")

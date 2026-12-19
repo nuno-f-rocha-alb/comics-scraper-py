@@ -16,3 +16,9 @@ Iteration 1/4 · PASS · gaps open: 0
 Security: 0 findings
 R1 Simyan pinned + requests bump MET · R2 client + callers, caches in /app/cache MET · R3 same dict contract, no key/403/network → None MET · R4 tests on real Simyan with fake session MET (240 pass).
 Advisor: not consulted for U3 (no open design choice; Simyan API read from source).
+
+## U4 — MetronInfo.xml
+Iteration 1/4 · PASS · gaps open: 0
+Security: 0 findings
+R1 both XML in each cbz, validated vs XSD v1.2 MET · R2 retag path covered (tag_cbz_file shared; backfill needs --force) MET · R3 lib: `metroninfo` = XSD only, `darkseid` conflicts with comicapi → stdlib + XSD (documented) MET · R4 failure never blocks tagging MET (251 pass).
+Advisor: not consulted (lib choice settled by reading both packages).

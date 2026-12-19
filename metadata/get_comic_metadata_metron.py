@@ -15,7 +15,10 @@ def _series_detail(series_id: int) -> dict:
     data = metron_client.series(series_id)
     result = {
         "publisher": data.get("publisher", {}).get("name", ""),
+        "publisher_id": data.get("publisher", {}).get("id"),
         "issue_count": data.get("issue_count", 0),
+        "year_began": data.get("year_began"),
+        "volume": data.get("volume"),
     }
     _series_cache[series_id] = (time.time(), result)
     return result
@@ -84,4 +87,13 @@ def get_comic_metadata_metron(entry, issue_number: str) -> dict | None:
         "description": issue.get("desc", ""),
         "issue_count": series_info["issue_count"],
         "store_date": issue.get("store_date", "") or issue.get("cover_date", ""),
+        # extra keys: only MetronInfo.xml reads them
+        "metron_issue_id": issue.get("id"),
+        "metron_series_id": series_id,
+        "metron_publisher_id": series_info["publisher_id"],
+        "series_year": series_info["year_began"],
+        "volume": series_info["volume"],
+        "cover_date": issue.get("cover_date") or "",
+        "stories": issue["name"] if isinstance(issue.get("name"), list) else [],
+        "comicvine_issue_id": issue.get("cv_id"),
     }

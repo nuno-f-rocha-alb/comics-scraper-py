@@ -32,6 +32,8 @@ def _get_metadata_comicvine(entry, issue_number) -> dict | None:
         "description": issue["description"],
         "issue_count": issue_count,
         "store_date": issue["store_date"],
+        "cover_date": issue["cover_date"],
+        "comicvine_issue_id": issue["comicvine_issue_id"],
     }
 
 

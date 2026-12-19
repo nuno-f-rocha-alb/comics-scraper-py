@@ -110,4 +110,6 @@ def find_issue(volume_id: int, issue_number) -> dict | None:
         "name": issue.name or "",
         "description": issue.description or "",
         "store_date": issue.store_date.isoformat() if issue.store_date else "",
+        "cover_date": issue.cover_date.isoformat() if issue.cover_date else "",
+        "comicvine_issue_id": issue.id,
     }
