@@ -154,3 +154,27 @@ def test_worker_llm_says_no_keeps_not_found(monkeypatch):
     monkeypatch.setattr(llm_match, "pick_matching_post", lambda *a: None)
     with pytest.raises(Exception, match="not found on getcomics.org"):
         worker._search_for_issue("x", _SERIES, "1", "1", None)
+
+
+def test_worker_llm_never_sees_posts_of_another_volume_year(monkeypatch):
+    """'What If…? Secret Wars #1 (2026)' must not be offered to the model for the 2015 'Secret Wars'."""
+    page = _page(("w-1", "What If…? Secret Wars #1 (2026)"), ("s-1", "Secret Wars Prelude #1 (2015)"))
+    monkeypatch.setattr("requests.get", lambda *a, **k: page)
+    seen = {}
+
+    def _pick(name, titles):
+        seen["titles"] = titles
+        return None
+    monkeypatch.setattr(llm_match, "pick_matching_post", _pick)
+    with pytest.raises(Exception, match="not found"):
+        worker._search_for_issue("Secret Wars", "secret wars", "1", "1", None, series_year="2015")
+    assert seen["titles"] == ["Secret Wars Prelude #1 (2015)"]          # the 2026 post was filtered out
+
+
+@pytest.mark.parametrize("title,year,num,ok", [
+    ("X #1 (2026)", "2015", "1", False), ("X #1 (2015)", "2015", "1", True), ("X #1 (2014)", "2015", "1", True),
+    ("X #14 (2016)", "2015", "14", True), ("X #1 (2026)", None, "1", True), ("X #1 (2026)", "", "1", True),
+    ("X #1 (2026)", "2015", "150", True),                              # long run: later years are plausible
+])
+def test_year_plausible(title, year, num, ok):
+    assert worker._year_plausible(title, year, num) is ok

@@ -53,7 +53,7 @@ SQLite DB at `/app/cache/comics.db`, managed by SQLAlchemy (`web/models.py`).
 - **Opt-in Haiku name fallback** (`comic_search/llm_match.py`, env-only `ANTHROPIC_API_KEY` / `ANTHROPIC_MODEL`
   default `claude-haiku-5-5`): in `worker._search_for_issue`, only when the deterministic title match found
   nothing but posts with the right issue number exist, the model picks which (if any) is the same series.
-  Fail-closed (any error → "not found"), reply used only as an index into pre-filtered candidates. Unset key
+  Candidates are year-filtered (`worker._year_plausible`), so a later volume's post ("What If…? X #1 (2026)" for X 2015) never reaches the model. Fail-closed (any error → "not found"), reply used only as an index into pre-filtered candidates. Unset key
   = off. Scheduled scraper matching is NOT covered. Search terms go through `util.fold_search_term`
   (getcomics returns 0 results for a curly apostrophe).
 - **Monitoring is per type** (`web.models.monitored_sets`): regular and annual are independent; no
