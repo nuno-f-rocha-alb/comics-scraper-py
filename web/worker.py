@@ -187,6 +187,20 @@ def _download_issue(series, issue_number: str, is_cancelled=None, on_progress=No
     return os.path.basename(installed)
 
 
+def _safe_int(v, default):
+    try:
+        return int(v)
+    except (TypeError, ValueError):
+        return default
+
+
+def _page_delay() -> None:
+    time.sleep(1)  # be polite to getcomics between result pages
+
+
+SEARCH_MAX_PAGES = 15  # hard cap on getcomics result pages per query (the walk normally ends sooner, see _scan)
+
+
 def _year_plausible(post_title: str, series_year, target_num: str) -> bool:
     from util import year_plausible
     years = re.findall(r"\((\d{4})\)", post_title)
@@ -228,36 +242,57 @@ def _search_for_issue(search_name, normalized_series, issue_number, target_num, 
             return link["href"], title
         return None, None
 
-    # Precise search: series name + issue number
+    def _scan(term: str, max_pages: int = SEARCH_MAX_PAGES) -> tuple[str | None, str | None]:
+        """Walk the search result pages (newest first) until the post is found. One page is not
+        enough: an old volume's post ('Spider-Verse #1 (2015)') sits behind newer ones that share the name."""
+        seen_hrefs: set[tuple] = set()
+        for page in range(1, max_pages + 1):
+            resp = requests.get(f"{BASE_SEARCH_URL.format(page)}{term}", headers=HEADERS, timeout=15)
+            # Surface rate-limit / server blips as HTTPError so the worker's retry path
+            # sees them; a clean 200 with no match still falls through to "not found".
+            if resp.status_code in (429, 500, 502, 503, 504):
+                resp.raise_for_status()
+            if resp.status_code != 200 or "No Results Found" in resp.text:
+                return None, None
+            hrefs = tuple(a["href"] for a in BeautifulSoup(resp.text, "html.parser").select("div.post-info h1.post-title a"))
+            if not hrefs or hrefs in seen_hrefs:   # empty page, or the site repeating its last page
+                return None, None
+            seen_hrefs.add(hrefs)
+            url_, title_ = _find_in_page(resp.text)
+            if url_:
+                return url_, title_
+            # Results are newest first: once every post on a page predates the series, older pages can't hold it.
+            page_years = [int(y) for a in BeautifulSoup(resp.text, "html.parser").select("div.post-info h1.post-title a")
+                          for y in re.findall(r"\((\d{4})\)", a.get_text())[-1:]]
+            if series_year and page_years and max(page_years) < _safe_int(series_year, 0) - 1:
+                return None, None
+            if is_cancelled and is_cancelled():
+                raise DownloadCancelled("cancelled during search")
+            _page_delay()
+        return None, None
+
+    comic_url, comic_title = None, None
+
+    # 1) name + start year ('Spider-Verse 2015'): getcomics ranks that volume's posts first, so the
+    #    right post is usually on page 1 instead of behind newer same-name volumes.
+    year_s = str(series_year or "").strip()
+    if year_s.isdigit():
+        comic_url, comic_title = _scan(f"{search_name} {year_s}".replace(' ', '+'), max_pages=3)
+
+    # 2) name + issue number
     # '#' must be percent-encoded — bare '#' is a URL fragment separator and
     # never reaches the server, so the issue number would be silently dropped
-    term1 = f"{search_name} #{issue_number}"
-    encoded1 = term1.replace(' ', '+').replace('#', '%23')
-    resp = requests.get(
-        f"{BASE_SEARCH_URL.format(1)}{encoded1}",
-        headers=HEADERS, timeout=15,
-    )
-    # Surface rate-limit / server blips as HTTPError so the worker's retry path
-    # sees them; a clean 200 with no match still falls through to "not found".
-    if resp.status_code in (429, 500, 502, 503, 504):
-        resp.raise_for_status()
-    comic_url, comic_title = None, None
-    if resp.status_code == 200 and "No Results Found" not in resp.text:
-        comic_url, comic_title = _find_in_page(resp.text)
-
-    if is_cancelled and is_cancelled():
-        raise DownloadCancelled("cancelled before broader search")
-
-    # Broader fallback: series name only
     if not comic_url:
-        resp2 = requests.get(
-            f"{BASE_SEARCH_URL.format(1)}{search_name.replace(' ', '+')}",
-            headers=HEADERS, timeout=15,
-        )
-        if resp2.status_code in (429, 500, 502, 503, 504):
-            resp2.raise_for_status()
-        if resp2.status_code == 200 and "No Results Found" not in resp2.text:
-            comic_url, comic_title = _find_in_page(resp2.text)
+        if is_cancelled and is_cancelled():
+            raise DownloadCancelled("cancelled before issue search")
+        term1 = f"{search_name} #{issue_number}"
+        comic_url, comic_title = _scan(term1.replace(' ', '+').replace('#', '%23'))
+
+    # 3) broader fallback: series name only
+    if not comic_url:
+        if is_cancelled and is_cancelled():
+            raise DownloadCancelled("cancelled before broader search")
+        comic_url, comic_title = _scan(search_name.replace(' ', '+'))
 
     # Opt-in Haiku fallback (no-op without ANTHROPIC_API_KEY): the name matcher found
     # nothing but posts for this exact issue exist — ask whether one is the same series.
