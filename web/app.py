@@ -1422,6 +1422,32 @@ def api_unmonitor_all(series_id: int, db: Session = Depends(get_db)):
     return {"ok": True}
 
 
+def _enqueue_issue_download(db: Session, s: Series, number: str, url: str | None = None) -> bool:
+    """Queue a manual download job for one issue unless that issue already has a queued/downloading
+    job ('001' and '1' are the same issue). Returns True when a job was queued."""
+    target = norm_issue_number(number)
+    if any(
+        norm_issue_number(j.issue_number) == target
+        for j in db.query(DownloadJob).filter(
+            DownloadJob.series_id == s.id, DownloadJob.status.in_(["queued", "downloading"]),
+        )
+    ):
+        return False
+    search_name = s.getcomics_search_name or s.series_name
+    job = DownloadJob(
+        series_id=s.id,
+        issue_number=number,
+        search_term=f"{search_name} #{number} ({s.year})",
+        url=url or None,
+        status="queued",
+    )
+    db.add(job)
+    db.commit()
+    from web import worker
+    worker.enqueue(job.id)
+    return True
+
+
 @app.post("/api/series/{series_id}/issues/{number}/download")
 def api_issue_download(
     series_id: int, number: str,
@@ -1431,14 +1457,6 @@ def api_issue_download(
     s = db.query(Series).filter(Series.id == series_id).first()
     if not s:
         raise HTTPException(status_code=404)
-    target = norm_issue_number(number)  # '001' and '1' are the same issue
-    existing = any(
-        norm_issue_number(j.issue_number) == target
-        for j in db.query(DownloadJob).filter(
-            DownloadJob.series_id == series_id,
-            DownloadJob.status.in_(["queued", "downloading"]),
-        )
-    )
     # url (from the Releases feed) lets the worker download directly without
     # re-searching getcomics. The worker fetches it server-side, so allowlist
     # getcomics.org to prevent SSRF; reject anything else outright.
@@ -1446,20 +1464,32 @@ def api_issue_download(
         from util import is_getcomics_url
         if not is_getcomics_url(url):
             raise HTTPException(status_code=400, detail="url must be a getcomics.org link")
-    if not existing:
-        search_name = s.getcomics_search_name or s.series_name
-        job = DownloadJob(
-            series_id=series_id,
-            issue_number=number,
-            search_term=f"{search_name} #{number} ({s.year})",
-            url=url or None,
-            status="queued",
-        )
-        db.add(job)
-        db.commit()
-        from web import worker
-        worker.enqueue(job.id)
+    _enqueue_issue_download(db, s, number, url)
     return {"status": "queued"}
+
+
+@app.post("/api/series/{series_id}/download-missing")
+def api_download_missing(series_id: int, db: Session = Depends(get_db)):
+    """Queue a download for every regular issue the detail page shows as Missing (released, not on
+    disk). Explicit user action: monitoring and issue_min are not consulted. Uses the cached issue
+    list — never blocks on Metron."""
+    from metadata.metron_client import RateLimitedError
+
+    s = db.query(Series).filter(Series.id == series_id).first()
+    if not s:
+        raise HTTPException(status_code=404)
+    if not s.metron_series_id:
+        raise HTTPException(status_code=400, detail="Series has no Metron ID — cannot tell which issues are missing.")
+    try:
+        raw = _get_or_fetch_metron_issues(s.metron_series_id, db, block=False, refresh_if_stale=False, skip_titles=True)
+    except RateLimitedError as exc:
+        raise HTTPException(status_code=429, detail=f"Metron is rate limited, try again in {int(exc.seconds) + 2}s.")
+    except requests.RequestException as exc:
+        raise HTTPException(status_code=503, detail=f"Metron unavailable: {exc}")
+    missing = [i["number"] for i in _build_issue_list(raw, _local_issue_numbers(s))
+               if i["status"] == "missing" and i["number"]]
+    queued = sum(1 for n in missing if _enqueue_issue_download(db, s, n))
+    return {"missing": len(missing), "queued": queued}
 
 
 @app.delete("/api/series/{series_id}/issues/{issue_num}")

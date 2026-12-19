@@ -27,6 +27,7 @@ import {
   deleteIssue,
   deleteSeries,
   downloadIssue,
+  downloadMissing,
   getIssues,
   getRenamePreview,
   getSeriesDetail,
@@ -90,6 +91,7 @@ export function SeriesDetail() {
   const s = detail.data
   const pct = s.total_issues ? Math.min((s.local_count / s.total_issues) * 100, 100) : 0
   const d = issues.data
+  const missingCount = d?.regular?.filter((i) => i.status === "missing").length ?? 0
 
   // Per type: no rows of a type = every issue of that type is monitored (same rule
   // as the backend's monitored_sets). Numbers compare normalised ('001' == '1').
@@ -212,7 +214,19 @@ export function SeriesDetail() {
         <div className="flex items-center gap-2 border-b border-border px-4 py-3">
           <span className="font-semibold">Issues</span>
           {issues.isFetching && <Loader2 className="size-4 animate-spin text-muted-foreground" />}
-          <Button variant="ghost" size="sm" className="ml-auto text-muted-foreground"
+          {missingCount > 0 && (
+            <Button variant="outline" size="sm" className="ml-auto"
+              onClick={async () => {
+                if (!(await confirm({ title: `Download ${missingCount} missing issue${missingCount === 1 ? "" : "s"}?`,
+                  description: "Queues every released issue that isn't on disk, regardless of monitoring.", confirmText: "Download all" }))) return
+                downloadMissing(seriesId)
+                  .then((r) => toast.success(r.queued ? `Queued ${r.queued} download${r.queued === 1 ? "" : "s"}` : "Everything missing is already queued"))
+                  .catch((e: Error) => toast.error(`Failed: ${e.message}`))
+              }}>
+              <Download /> Download all missing ({missingCount})
+            </Button>
+          )}
+          <Button variant="ghost" size="sm" className={cn("text-muted-foreground", missingCount === 0 && "ml-auto")}
             onClick={() => action(() => getIssues(seriesId, true).then((data) =>
               qc.setQueryData(["series-issues", seriesId], data)), "Refreshed from Metron")}>
             <RotateCw /> Refresh from Metron
