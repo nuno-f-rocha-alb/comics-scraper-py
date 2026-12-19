@@ -82,6 +82,18 @@ def _handle_download_error(series_id, issue_number, title, exc):
     return "continue"
 
 
+def _issue_file_exists(files, normalized_name, formatted_issue_number):
+    """True if some file is '<series> #<number>…' where <series> equals the series name
+    after normalize_title — so 'Name – Sub', 'Name: Sub' and 'Name - Sub' (colon/dash
+    variants of the same title, e.g. folders from older versions) all count as present."""
+    tail = re.compile(fr"#{re.escape(formatted_issue_number)}\s*.*\.(cbr|cbz)$", re.IGNORECASE)
+    for f in files:
+        head, sep, rest = f.partition("#")
+        if sep and normalize_title(head.strip()) == normalized_name and tail.match(sep + rest):
+            return True
+    return False
+
+
 def check_and_download_comics(
     entry,
     available_comics,
@@ -230,7 +242,8 @@ def check_and_download_comics(
                 re.IGNORECASE
             )
 
-            if not any(comic_file_regex.match(f) for f in existing_annual_files):
+            if not (any(comic_file_regex.match(f) for f in existing_annual_files)
+                    or _issue_file_exists(existing_annual_files, normalized_annual_name, formatted_issue_number)):
                 logging.info(f"New annual found: {title}. Downloading...")
                 if _active_job_exists(series_id, issue_number):
                     logging.info("%s already queued/downloading via the web worker — skipping scraper download.", title)
@@ -260,7 +273,8 @@ def check_and_download_comics(
                 re.IGNORECASE
             )
 
-            if not any(comic_file_regex.match(file) for file in existing_files):
+            if not (any(comic_file_regex.match(file) for file in existing_files)
+                    or _issue_file_exists(existing_files, normalized_series_name, formatted_issue_number)):
                 logging.info(f"New comic found: {title}. Downloading...")
                 if _active_job_exists(series_id, issue_number):
                     logging.info("%s already queued/downloading via the web worker — skipping scraper download.", title)

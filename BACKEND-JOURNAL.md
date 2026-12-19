@@ -549,3 +549,13 @@ Gate: 195 pytest (+2); /code-review: 1 pre-existing (installed files), 1 nit.
 a `.zip` that really holds pages is still just renamed. `util.repair_nested_cbz` + `repair_nested_cbz.py [--dry-run]`
 fix files already installed by §19 (keeps our ComicInfo.xml; original replaced only after the new file is complete).
 Gate: 198 pytest (+3: unwrap rar, unwrap zip-named-cbr, repair); /code-review: 2 nits (real RAR only in prod).
+
+## §22 — existing-file-normalized-match
+
+User's library has `Amazing Spider-Man – Renew Your Vows (2015)/Amazing Spider-Man - Renew Your Vows #001.cbz` (en-dash
+folder, legacy file names without year); the app's series name (`…: Renew Your Vows`) maps to the hyphen folder, so the
+scraper made a second folder and re-downloaded. Renaming the series to the en-dash name fixes the folder but the scraper's
+existing-file regex compared the file prefix literally (`sanitize_filename(name)`), so legacy hyphen files would be missed.
+`_issue_file_exists` now also matches when `normalize_title(prefix)` equals the series name (en dash / colon / hyphen are
+one). Old regex kept as the first check. No file is renamed or moved (Komga reading lists keep working: tags come from
+Metron, not from the series name). Gate: 199 pytest (+1); /code-review: 1 nit.

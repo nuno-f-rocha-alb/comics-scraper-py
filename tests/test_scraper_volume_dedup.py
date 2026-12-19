@@ -41,3 +41,23 @@ def test_later_volume_post_is_not_downloaded(monkeypatch, tmp_path):
 def test_issue_only_in_later_volume_still_downloads(monkeypatch, tmp_path):
     got = _run(monkeypatch, tmp_path, ["Runaways #3 (2017)"])
     assert got == ["http://gc/Runaways #3 (2017)"]
+
+
+def test_existing_file_with_dash_variant_name_counts_as_present(monkeypatch, tmp_path):
+    entry = ("Marvel", "Amazing Spider-Man – Renew Your Vows", "2015", None, None, None, None)
+    local = tmp_path / "lib"
+    local.mkdir()
+    (local / "Amazing Spider-Man - Renew Your Vows #001.cbz").write_bytes(b"x")   # legacy name, no year
+    got = []
+    monkeypatch.setattr(cad, "get_comic_download_url", lambda u: u)
+    monkeypatch.setattr(cad, "download_file",
+                        lambda url, st, name, num, year: got.append(url) or os.path.join(st, f"{name} #{num} ({year}).cbz"))
+    monkeypatch.setattr(cad, "staging_dir", lambda: str(tmp_path))
+    monkeypatch.setattr(cad, "process_downloaded_comic", lambda e, p, n: p)
+    monkeypatch.setattr(cad, "install_to_library", lambda s, d: s)
+    monkeypatch.setattr(cad.time, "sleep", lambda *a: None)
+    cad.check_and_download_comics(entry, [
+        ("Amazing Spider-Man – Renew Your Vows #1 (2015)", "http://gc/1"),
+        ("Amazing Spider-Man – Renew Your Vows #2 (2015)", "http://gc/2"),
+    ], str(local))
+    assert got == ["http://gc/2"]          # #1 already there, only #2 is new
