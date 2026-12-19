@@ -663,3 +663,13 @@ Per-issue logic extracted to `_enqueue_issue_download` (shared with the single-i
 queued/downloading jobs, so re-clicking is idempotent). SPA: outline button "Download all missing (N)" next to "Refresh from Metron"
 (only when N>0) with a confirm. Gate: 257 pytest (+3), `npm run build` + lint clean, UI verified on the mock API; /code-review
 high: 2 nits (one commit per job; by-design semantics), none blocking.
+
+## §31 — Reading-list heal: don't re-unlink legit name differences; SPA shell no-cache
+
+Prod log after §29's deploy: the heal also unlinked 'DC K.O.: Red Hood vs. Joker' from 'DC K.O. - The Joker vs. Red Hood'
+(correct link — the issue's series name just differs from Metron's series name) and would have repeated it every startup/nightly
+pass with a Metron call each. New `reading_list_items.link_checked` (migrated via `ALTER TABLE`): set when the linker resolves an
+item (local name+year, or its own Metron issue); the heal skips checked items, so each wrong old link is fixed once.
+Also: `index.html` is now served `Cache-Control: no-cache` — the user's browser kept the pre-deploy shell and hid the new
+"Download all missing" button until Ctrl+F5 (hashed `/assets` stay cacheable).
+Gate: 259 pytest (+2: checked link not re-resolved on a second pass, shell header); /code-review high: 1 important fixed.

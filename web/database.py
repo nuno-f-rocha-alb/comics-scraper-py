@@ -74,6 +74,8 @@ def migrate_columns():
             rli_cols = [c["name"] for c in inspector.get_columns("reading_list_items")]
             if "series_volume" not in rli_cols:
                 conn.execute(text("ALTER TABLE reading_list_items ADD COLUMN series_volume INTEGER"))
+            if "link_checked" not in rli_cols:
+                conn.execute(text("ALTER TABLE reading_list_items ADD COLUMN link_checked BOOLEAN NOT NULL DEFAULT 0"))
 
         conn.commit()
 

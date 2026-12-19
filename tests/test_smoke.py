@@ -22,3 +22,13 @@ def test_unmatched_api_is_404_not_spa(client):
     otherwise FastAPI 404s anyway — either way it must be 404, never 200 HTML.)"""
     r = client.get("/api/this-does-not-exist")
     assert r.status_code == 404
+
+
+def test_spa_shell_is_revalidated_not_cached(client):
+    """index.html must be no-cache so a deploy's new bundle isn't hidden behind a stale cached shell.
+    (Only registered when frontend/dist exists, e.g. the prod image.)"""
+    import pytest
+    import web.app as appmod
+    if not any(getattr(r, "path", "") == "/{full_path:path}" for r in appmod.app.routes):
+        pytest.skip("frontend/dist not built")
+    assert client.get("/series/1").headers["cache-control"] == "no-cache"
