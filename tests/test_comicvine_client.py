@@ -108,7 +108,8 @@ def test_find_issue_returns_normalised_fields(cv):
     s = cv(_Resp([_issue(5, "3", "Chapter Three")]))
     out = cvc.find_issue(7, "3")
     assert out == {"volume_name": "Saga", "issue_number": "3", "name": "Chapter Three",
-                   "description": "<p>d</p>", "store_date": "2012-03-14"}
+                   "description": "<p>d</p>", "store_date": "2012-03-14",
+                   "cover_date": "2012-03-01", "comicvine_issue_id": 5}
     assert s.calls[0][1]["filter"] == "volume:7,issue_number:3" and len(s.calls) == 1
 
 
@@ -149,7 +150,8 @@ def test_metadata_fallback_end_to_end_by_volume_id(cv):
     cv(_Resp(_vol(7, "Saga", count=66)), _Resp([_issue(5, "3", "Chapter Three")]))
     md = _get_metadata_comicvine(("Image", "Saga", "2012", "7"), "3")
     assert md == {"series_name": "Saga", "issue_number": "3", "title": "Chapter Three", "publisher": "Image",
-                  "description": "<p>d</p>", "issue_count": 66, "store_date": "2012-03-14"}
+                  "description": "<p>d</p>", "issue_count": 66, "store_date": "2012-03-14",
+                  "cover_date": "2012-03-01", "comicvine_issue_id": 5}
 
 
 def test_metadata_fallback_by_name_when_no_volume_id(cv):

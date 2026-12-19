@@ -613,3 +613,19 @@ Gate: 240 pytest (+19: real Simyan on a fake session, real-socket fake ComicVine
 served from the SQLite cache, every failure → None, year int/str, no key logged once); /code-review high: 2 important + 1 nit
 fixed; /security-review: 0. **Not verified against the real ComicVine** — smoke test: temporarily pause Metron (or pick a
 series Metron lacks) and tag one issue; log should show "ComicVine: found metadata".
+
+## §27 — metron-libs U4: MetronInfo.xml (schema v1.2) next to ComicInfo.xml
+
+`tag_cbz_file` writes ComicInfo.xml (comicapi) and then `metadata/metroninfo_io.write_metroninfo` adds `MetronInfo.xml`
+to the same `.cbz`: IDs (Metron primary + Comic Vine), Publisher, Series (name, id, volume, StartYear, IssueCount), Number,
+Stories, Summary, Cover/Store date. Built with stdlib ElementTree from the normalised dict (new optional keys carry the ids/dates;
+the ComicVine source fills only what it has) and **validated against the official XSD** (vendored `metadata/schemas/
+MetronInfo-1.2.xsd`, MIT, via `xmlschema`) before touching the archive. Best-effort: any failure is logged, returns False,
+ComicInfo stays. Missing entry → zip append; existing (retag) → zip rewrite + `os.replace`.
+**Lib choice:** `metroninfo` is only the XSD repo (not on PyPI); the Python lib is `darkseid`, but importing its handler pulls
+the whole archive stack (`zipremove`…) and it needs `pycountry>=24.6`, which conflicts with `comicapi==3.2.0` (`<23`) → not used.
+A manual edit in the metadata editor now removes the (then stale) MetronInfo.xml. Not backfilled: files tagged before this
+only get it with `retag_comics.py --force`. ComicVine HTML summaries stay as-is (same as ComicInfo).
+Gate: 251 pytest (+11: build/validate both sources, bad values dropped, both files in the cbz, retag replaces, failure never
+blocks, editor drops stale, Metron lookup extra keys); /code-review high: 1 important fixed, 2 nits skipped/no change;
+/security-review: 0 (own output only, fixed entry name, no untrusted XML parsed).

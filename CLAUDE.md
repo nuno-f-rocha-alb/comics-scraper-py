@@ -46,6 +46,10 @@ SQLite DB at `/app/cache/comics.db`, managed by SQLAlchemy (`web/models.py`).
   `COMICVINE_API_KEY`). Every failure returns `None` + log (fallback must never break tagging). Simyan's own SQLite
   cache + 1 req/s · 200/h limiter live in `/app/cache/simyan` (`COMICVINE_CACHE_DIR`). The tuple's year is a *string*,
   Simyan's `start_year` an int — compare as strings. No proxy for ComicVine.
+- **MetronInfo.xml** (`metadata/metroninfo_io.py`, called from `tag_cbz_file`) is written next to ComicInfo.xml,
+  built with ElementTree and validated against the vendored official XSD v1.2 (`metadata/schemas/`). Best-effort:
+  failure = log + ComicInfo only. No `darkseid` (pycountry conflict with comicapi 3.2.0). A manual metadata-editor save
+  deletes it (stale). Old files get it only via `retag_comics.py --force`.
 - **Opt-in Haiku name fallback** (`comic_search/llm_match.py`, env-only `ANTHROPIC_API_KEY` / `ANTHROPIC_MODEL`
   default `claude-haiku-5-5`): in `worker._search_for_issue`, only when the deterministic title match found
   nothing but posts with the right issue number exist, the model picks which (if any) is the same series.
