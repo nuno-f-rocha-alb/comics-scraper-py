@@ -673,3 +673,11 @@ item (local name+year, or its own Metron issue); the heal skips checked items, s
 Also: `index.html` is now served `Cache-Control: no-cache` — the user's browser kept the pre-deploy shell and hid the new
 "Download all missing" button until Ctrl+F5 (hashed `/assets` stay cacheable).
 Gate: 259 pytest (+2: checked link not re-resolved on a second pass, shell header); /code-review high: 1 important fixed.
+
+## §32 — Import: stale "running" kept the button disabled
+
+The import-status query was `enabled: committed` (a per-mount flag), so after committing a file, leaving the page mid-import
+and coming back, react-query still served the cached `{running: true}` without refetching — "Import N file(s)" stayed disabled
+until a hard reload (server was idle: `/api/import/status` → `running:false`). Now the status is fetched on every mount (polls
+every 1.5 s until `running:false`), and "Another import is still running…" shows beside the button. SPA-only; verified on the
+mock (message shows while running, clears after). Build + lint clean; no backend change.
