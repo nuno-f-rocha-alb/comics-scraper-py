@@ -629,3 +629,13 @@ only get it with `retag_comics.py --force`. ComicVine HTML summaries stay as-is 
 Gate: 251 pytest (+11: build/validate both sources, bad values dropped, both files in the cbz, retag replaces, failure never
 blocks, editor drops stale, Metron lookup extra keys); /code-review high: 1 important fixed, 2 nits skipped/no change;
 /security-review: 0 (own output only, fixed entry name, no untrusted XML parsed).
+
+## §28 — Import: pick any library series by hand
+
+Import only offered the series the filename matched by name (`match.local`), the Metron search results and "Create a new
+series…", so a file whose name didn't match (e.g. an issue cut from a TPB, or "Where Monsters Dwell Vol 2") could only create
+a duplicate series. New second dropdown "Pick from library…" in each row lists **every** library series (`GET /api/series`,
+cached 60 s); choosing one adds it to the row's candidates, selects it (`local:<id>`) and re-resolves title/date/"already in
+library". Frontend only — resolve/commit already took `series_id`. Radix Select type-ahead jumps by first letters (no text filter).
+Gate: `npm run build` + `npm run lint` clean; /code-review high: 0 findings; verified in the browser against the mock API
+(unmatched upload → pick "Secret Wars Journal" → main select shows it, metadata line refreshes, "Import 1 file" enabled).
