@@ -42,6 +42,10 @@ SQLite DB at `/app/cache/comics.db`, managed by SQLAlchemy (`web/models.py`).
   `requests.ConnectionError`, so existing fallbacks work). mokkari is pinned (`_get`/`_get_results` are private).
 - **Metron proxy:** env-only `METRON_PROXY_URL` (empty = direct) is applied in `_Session._build_http_session`
   (`trust_env=False`, so an env `HTTPS_PROXY` can't override it). For an IP blocked by metron.cloud.
+- **ComicVine client = Simyan** (`metadata/comicvine_client.py` is the ONLY module that imports it; env-only
+  `COMICVINE_API_KEY`). Every failure returns `None` + log (fallback must never break tagging). Simyan's own SQLite
+  cache + 1 req/s · 200/h limiter live in `/app/cache/simyan` (`COMICVINE_CACHE_DIR`). The tuple's year is a *string*,
+  Simyan's `start_year` an int — compare as strings. No proxy for ComicVine.
 - **Opt-in Haiku name fallback** (`comic_search/llm_match.py`, env-only `ANTHROPIC_API_KEY` / `ANTHROPIC_MODEL`
   default `claude-haiku-5-5`): in `worker._search_for_issue`, only when the deterministic title match found
   nothing but posts with the right issue number exist, the model picks which (if any) is the same series.

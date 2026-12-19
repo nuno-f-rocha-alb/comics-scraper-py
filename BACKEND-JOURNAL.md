@@ -598,3 +598,18 @@ first-issue cover fallback always runs); /security-review: 0.
 search "saga", covers/rows show; (2) open a series → Refresh from Metron (issue list + titles); (3) Reading lists →
 search → open a list preview (items without `series.id`); (4) log has no 401/validation errors. Deploy needs
 `METRON_API_TOKEN` in the stack env first.
+
+## §26 — metron-libs U3: ComicVine → Simyan 4.2.0
+
+`metadata/comicvine_client.py` is the only Simyan user (volume search by exact name + year, volume by id, issue by
+volume+number); `get_volume_info.py` / `_get_metadata_comicvine` call it and keep the same tuples/normalised dict.
+Every failure (no key, 401, rate limit, network, schema, limiter timeout, SQLite cache error) → `None` + log: ComicVine is
+only the fallback and must never break tagging (before, raw `requests` errors escaped). Simyan's SQLite HTTP cache
+(1 day) + 1 req/s · 200 req/h limiter live in `/app/cache/simyan` (`COMICVINE_CACHE_DIR`), not `~/.cache`. `requests`
+bumped to 2.34.2 (Simyan/requests-cache need it). No proxy for ComicVine (only Metron was asked).
+**Root cause caught in review:** the series tuple carries the year as a *string* and Simyan parses `start_year` to int, so a
+naive port would never match a year-filtered volume — compared as strings now. Name search capped at 20 results.
+Gate: 240 pytest (+19: real Simyan on a fake session, real-socket fake ComicVine → api_key/User-Agent sent and 2nd lookup
+served from the SQLite cache, every failure → None, year int/str, no key logged once); /code-review high: 2 important + 1 nit
+fixed; /security-review: 0. **Not verified against the real ComicVine** — smoke test: temporarily pause Metron (or pick a
+series Metron lacks) and tag one issue; log should show "ComicVine: found metadata".
