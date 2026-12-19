@@ -681,3 +681,13 @@ and coming back, react-query still served the cached `{running: true}` without r
 until a hard reload (server was idle: `/api/import/status` → `running:false`). Now the status is fetched on every mount (polls
 every 1.5 s until `running:false`), and "Another import is still running…" shows beside the button. SPA-only; verified on the
 mock (message shows while running, clears after). Build + lint clean; no backend change.
+
+## §33 — Haiku fallback: never offer posts of another volume's year
+
+"Secret Wars #1" (2015) installed the *What If…? Secret Wars #1 (2026)* comic. Log: `LLM match: wanted 'secret wars' →
+'What If…? Secret Wars #1 (2026)'` → `Haiku fallback used` (the deterministic match had correctly rejected it, same as the
+scheduled scraper does). `_search_for_issue` now takes the series year and only lets a name-mismatching post with a plausible
+year become an LLM candidate (`_year_plausible`: start-1 … start+1+n//10; unknown year = allowed). The exact-name path is
+unchanged (pre-existing: it takes the first same-name post of any year). To repair a wrong file: delete the issue on the series
+page, then import the right file via Import.
+Gate: 267 pytest (+8: LLM never sees the 2026 post; year-plausibility table); /code-review high: 1 important fixed, 1 pre-existing skipped.

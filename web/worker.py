@@ -138,6 +138,7 @@ def _download_issue(series, issue_number: str, is_cancelled=None, on_progress=No
     else:
         comic_url, comic_title = _search_for_issue(
             search_name, normalized_series, issue_number, target_num, is_cancelled,
+            series_year=entry[2],
         )
 
     if is_cancelled and is_cancelled():
@@ -186,7 +187,20 @@ def _download_issue(series, issue_number: str, is_cancelled=None, on_progress=No
     return os.path.basename(installed)
 
 
-def _search_for_issue(search_name, normalized_series, issue_number, target_num, is_cancelled):
+def _year_plausible(post_title: str, series_year, target_num: str) -> bool:
+    """False when a post's '(YYYY)' is clearly another volume of the same name — e.g. 'What If…? Secret
+    Wars #1 (2026)' for the 2015 series. A run keeps its start year for a while (issues of a 2015 series are
+    titled (2015), (2016)…), so allow one year before and about one year per ~10 issues after. Unknown → True."""
+    try:
+        start = int(series_year)
+        post = int(re.findall(r"\((\d{4})\)", post_title)[-1])
+        n = int(float(target_num))
+    except (TypeError, ValueError, IndexError):
+        return True
+    return start - 1 <= post <= start + 1 + n // 10
+
+
+def _search_for_issue(search_name, normalized_series, issue_number, target_num, is_cancelled, series_year=None):
     """Resolve a getcomics post URL by searching (the back-catalog/manual path).
     Returns (comic_url, comic_title); raises if not found."""
     import requests
@@ -213,7 +227,7 @@ def _search_for_issue(search_name, normalized_series, issue_number, target_num, 
             # Decimal-safe both ways: a '#1.5' post must not satisfy a request for #1.
             num_ok = bool(num_m) and norm_issue_number(num_m.group(1)) == target_num
             if base_title != normalized_series:
-                if num_ok and all(h != link["href"] for h, _ in candidates):
+                if num_ok and _year_plausible(title, series_year, target_num) and all(h != link["href"] for h, _ in candidates):
                     candidates.append((link["href"], title))
                 continue
             if not num_ok:
