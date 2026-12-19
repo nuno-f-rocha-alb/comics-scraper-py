@@ -11,6 +11,8 @@ _session.auth = (METRON_USER, METRON_PASS)
 _session.headers.update(HEADERS_APP)
 
 _available_after: float = 0  # epoch time when the rate limit window resets
+_down_until: float = 0       # epoch time until which Metron counts as unreachable
+_DOWN_SECONDS = 90
 _req_counter = itertools.count(1)
 
 
@@ -51,6 +53,11 @@ def get(url, *, block: bool = True, **params):
     block=True  (default): sleep until rate limit clears — use in background jobs.
     block=False : raise RateLimitedError immediately — use in web request handlers.
     """
+    global _down_until
+    if time.time() < _down_until:
+        # Unreachable a moment ago: fail at once instead of burning another 15s
+        # connect timeout per call — callers already fall back (ComicVine / cache).
+        raise requests.ConnectionError("Metron unreachable (cooling down)")
     rem = seconds_remaining()
     if rem > 0:
         if not block:
@@ -62,7 +69,12 @@ def get(url, *, block: bool = True, **params):
     short = _short(url)
     log.debug("Metron GET #%d %s params=%s block=%s", req_id, short, params or {}, block)
     t0 = time.monotonic()
-    r = _session.get(url, params=params or None, timeout=15)
+    try:
+        r = _session.get(url, params=params or None, timeout=15)
+    except (requests.ConnectionError, requests.Timeout):
+        _down_until = time.time() + _DOWN_SECONDS
+        log.warning("Metron unreachable — failing fast for %ds", _DOWN_SECONDS)
+        raise
     dt = (time.monotonic() - t0) * 1000
     burst_rem = r.headers.get("X-RateLimit-Burst-Remaining")
     burst_reset = r.headers.get("X-RateLimit-Burst-Reset")

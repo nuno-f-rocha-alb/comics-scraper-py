@@ -6,6 +6,14 @@ from util import convert_cbr_to_cbz
 
 
 def process_downloaded_comic(entry, file_path, issue_number):
+    # getcomics often serves plain .zip — the same archive as .cbz, but the library
+    # scan and the scraper's existence check only know .cbz/.cbr, so an installed
+    # .zip showed as Missing and was re-downloaded every run.
+    if file_path.lower().endswith(".zip"):
+        cbz_path = os.path.splitext(file_path)[0] + ".cbz"
+        os.replace(file_path, cbz_path)
+        file_path = cbz_path
+
     # Convert .cbr to .cbz if necessary. A partial conversion keeps the source
     # .cbr — fail rather than install a .cbz with missing pages.
     if file_path.lower().endswith(".cbr"):

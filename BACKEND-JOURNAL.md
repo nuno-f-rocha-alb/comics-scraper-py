@@ -512,3 +512,18 @@ with downloads), empty paused series after a failed conversion.
 traversal), frontend build+lint clean, live against the mock (filter narrows 6→1, upload→preview→import→done).
 Ops: a reverse proxy in front must allow large bodies (nginx `client_max_body_size`) for uploads. Batch status is
 in memory (lost on restart; staged files are wiped on start).
+
+## §19 — zip-cbz-metron-failfast (from a production log)
+
+Log review (`comic_downloader.log`, 00:07→02:40) found: (1) **77 of 87 downloads were `.zip`** — getcomics serves the
+same archive as `.zip`; `process_downloaded_comic` only converted `.cbr`, so they were tagged and installed as
+`.zip`, which the library scan / scraper existence regex (`.cbz|.cbr`) never sees → issue shows Missing and is
+re-downloaded every run. Now renamed to `.cbz` before tagging. **Existing `.zip` files in the library are not
+migrated** (rename once on the NAS, see wiki). (2) From 02:01 every Metron call died on a 15 s *connect* timeout
+(1–2 per minute → tagging took >40 min, all issues fell back to ComicVine with `Title: None`); `metron_client.get`
+now fails fast for 90 s after a connection error/timeout so callers fall back immediately. (3) Burst-limit pauses
+at 01:18–01:22 were the startup scraper + linker + refresh sharing Metron's burst budget; the Secret Wars list
+itself linked fully (`0 item(s) still unlinked`, §17 fix works). Restarts at 01:15 and 02:01 (deploys) wipe
+staging, so in-flight scraper batches are lost — expected, not a bug.
+**Gate:** 193 pytest (+3: zip→cbz, cbz untouched, Metron connect-failure fail-fast); /code-review: 1 pre-existing
+(unmigrated library .zip), 1 nit deferred (linker skips series while Metron is down).
