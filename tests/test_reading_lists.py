@@ -1,6 +1,7 @@
 """Reading lists (Phase A): parse Metron items, add (create series + monitor
 only selected issue_types), per-item status, CBL export, Komga push payload.
 All external boundaries mocked (metron_get fixture, temp DB/comics, fake Komga)."""
+import pytest
 import xml.etree.ElementTree as ET
 
 import web.app as appmod
@@ -47,7 +48,8 @@ def _item(order, itype, iid, num, name, year, cv):
 
 
 def _search(sid, year, volume=1):
-    return {"results": [{"id": sid, "year_began": year, "volume": volume, "series": f"S ({year})"}]}
+    """The reply to the item's own issue lookup: which Metron series the issue belongs to."""
+    return {"series": {"id": sid, "name": f"S ({year})", "year_began": year, "volume": volume}}
 
 
 def test_add_creates_series_and_monitors_only_core(client, db, metron_get):
@@ -340,9 +342,9 @@ def test_rate_limited_add_links_in_background_and_monitors_only_list_issues(clie
         if _fn == "reading_list_items": return items
         if state["limited"] and not block:
             raise mc.RateLimitedError(60)
-        if _fn == "series_search":
-            sid, yr = series[params["name"]]
-            return {"results": [{"id": sid, "year_began": yr, "volume": 1}]}
+        if _fn == "issue":                       # item's own issue -> its series
+            name = {11: "Alpha", 12: "Alpha", 13: "Beta"}[args[0]]
+            return {"series": {"id": series[name][0]}}
         sid = args[0]  # fn == "series"
         name = next(n for n, (i, _) in series.items() if i == sid)
         return _series_detail(sid, name, year=series[name][1])
@@ -387,3 +389,65 @@ def test_rate_limit_still_links_locally_tracked_series(client, db, monkeypatch, 
     monkeypatch.setattr(appmod, "_start_reading_list_link", lambda rl_id=None: None)
     body = client.post("/api/reading-lists", json={"metron_id": 5, "issue_types": None}).json()
     assert body["unlinked"] == 1  # only the remote one is left
+
+
+def test_item_links_to_the_series_of_its_issue_not_the_first_same_year_name_hit(client, db, patch_metron):
+    """Regression: 'Secret Wars #1' (2015) was linked to 'Deadpool's Secret Secret Wars' (2015) because the
+    name search returns every series whose name *contains* 'Secret Wars' and the first same-year hit was taken.
+    The issue itself knows its series, so ask Metron for that."""
+    items = {"next": None, "results": [_item(1, "Core Issue", 7001, "1", "Secret Wars", 2015, 901)]}
+
+    def fake_get(_fn, *args, block=True, **params):
+        if _fn == "reading_list": return {"name": "Secret Wars"}
+        if _fn == "reading_list_items": return items
+        if _fn == "series_search":                       # the trap: wrong series first
+            return {"results": [{"id": 3421, "year_began": 2015, "volume": 1, "series": "Deadpool's Secret Secret Wars (2015)"},
+                                {"id": 5001, "year_began": 2015, "volume": 1, "series": "Secret Wars (2015)"}]}
+        if _fn == "issue":
+            assert args[0] == 7001
+            return {"id": 7001, "series": {"id": 5001, "name": "Secret Wars", "year_began": 2015, "volume": 1}}
+        assert _fn == "series" and args[0] == 5001, (_fn, args)
+        return _series_detail(5001, "Secret Wars", pub="Marvel", year=2015)
+
+    patch_metron(fake_get)
+    body = client.post("/api/reading-lists", json={"metron_id": 9, "issue_types": None}).json()
+    db.expire_all()
+    s = db.query(Series).one()
+    assert (s.series_name, s.metron_series_id) == ("Secret Wars", 5001)
+    assert body["unlinked"] == 0
+
+
+def test_already_mislinked_items_are_unlinked_and_relinked_correctly(client, db, patch_metron):
+    """Items an older name search tied to 'Deadpool's Secret Secret Wars' heal on the next linker pass;
+    items that really belong to their series stay put."""
+    wrong = Series(publisher="Marvel", series_name="Deadpool's Secret Secret Wars", year=2015, metron_series_id=3421)
+    right = Series(publisher="Marvel", series_name="Loki: Agent of Asgard", year=2014, metron_series_id=40)
+    db.add_all([wrong, right]); db.commit()
+    rl = ReadingList(metron_id=9, name="Secret Wars"); db.add(rl); db.commit()
+    for order, (mid, name, year, sid, ms) in enumerate([(7001, "Secret Wars", 2015, wrong, 3421),
+                                                         (7002, "Loki: Agent of Asgard", 2014, right, 40)], 1):
+        db.add(ReadingListItem(reading_list_id=rl.id, order=order, issue_type="Core Issue", metron_issue_id=mid,
+                               series_name=name, series_year=year, number="1", series_id=sid.id, metron_series_id=ms))
+    db.commit()
+
+    def fake_get(_fn, *args, block=True, **params):
+        if _fn == "issue": return {"series": {"id": 5001}}
+        return _series_detail(5001, "Secret Wars", pub="Marvel", year=2015)
+
+    patch_metron(fake_get)
+    left = appmod._link_reading_list_items(db, rl, block=True)
+    db.expire_all()
+    items = {i.metron_issue_id: i for i in db.query(ReadingListItem).all()}
+    fixed = db.query(Series).filter(Series.metron_series_id == 5001).one()
+    assert left == 0 and items[7001].series_id == fixed.id and items[7001].metron_series_id == 5001
+    assert items[7002].series_id == right.id                      # untouched
+
+
+def test_series_named_with_year_suffix_is_not_unlinked(client, db, patch_metron):
+    s = Series(publisher="Marvel", series_name="Spider-Man 2099 (2015)", year=2015, metron_series_id=77)
+    db.add(s); db.commit()
+    rl = ReadingList(metron_id=9, name="L"); db.add(rl); db.commit()
+    db.add(ReadingListItem(reading_list_id=rl.id, order=1, issue_type="", metron_issue_id=1, series_name="Spider-Man 2099",
+                           series_year=2015, number="1", series_id=s.id, metron_series_id=77)); db.commit()
+    patch_metron(lambda _fn, *a, **k: pytest.fail("no Metron call expected"))
+    assert appmod._unlink_mislinked_items(db, rl) == 0

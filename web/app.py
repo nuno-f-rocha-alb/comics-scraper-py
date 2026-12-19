@@ -2307,37 +2307,71 @@ def _find_local_series(db: Session, name: str | None, year: int | None) -> Serie
 
 def _resolve_series_for_reading_list(
     db: Session, name: str | None, year: int | None, volume: int | None = None, block: bool = False,
+    metron_issue_id: int | None = None,
 ) -> Series | None:
-    """Find the local Series for a reading-list item by name + year. If none is
-    tracked, resolve the Metron series id via search (matching year_began/volume)
-    and create it. Returns None when Metron has no match or errors. A rate limit
-    is re-raised when block=False (caller stops and retries in the background);
-    block=True waits it out (background linker only)."""
+    """Find the local Series for a reading-list item. A tracked series with the same
+    name + year wins (free). Otherwise the item's own Metron issue says which series it
+    belongs to (one call) and that series is created — never a name search: Metron's name
+    filter is "contains", so 'Secret Wars' also returns 'Deadpool's Secret Secret Wars'.
+    Returns None when Metron errors. A rate limit is re-raised when block=False (caller
+    stops and retries in the background); block=True waits it out (background linker only)."""
     s = _find_local_series(db, name, year)
-    if s or not name:
+    if s or not name or not metron_issue_id:
         return s
     from metadata import metron_client
     from metadata.metron_client import RateLimitedError
     try:
-        results = metron_client.series_search(name=name, block=block)
+        issue = metron_client.issue(metron_issue_id, block=block)
+        series_id = (issue.get("series") or {}).get("id")
     except RateLimitedError:
         raise
     except Exception as exc:
-        log.warning("Metron series search failed for %r: %s", name, exc)
+        log.warning("Metron issue lookup failed for %r (issue %s): %s", name, metron_issue_id, exc)
         return None
-    match = next(
-        (r for r in results if r.get("year_began") == year and (volume is None or r.get("volume") == volume)),
-        None,
-    ) or next((r for r in results if r.get("year_began") == year), None)
-    if not match:
+    if not series_id:
         return None
     try:
-        return _create_or_get_series_from_metron(match["id"], db, block=block)
+        return _create_or_get_series_from_metron(series_id, db, block=block)
     except RateLimitedError:
         raise
     except Exception as exc:
         log.warning("Could not create series %r from Metron: %s", name, exc)
         return None
+
+
+def _norm_series_name(name: str | None) -> str:
+    return re.sub(r"[^a-z0-9]+", "", (name or "").lower())
+
+
+def _unlink_mislinked_items(db: Session, rl: ReadingList) -> int:
+    """Self-heal items an older name search pointed at the wrong series ('Secret Wars' ->
+    'Deadpool's Secret Secret Wars'): a linked item whose own series name (or year) differs
+    from its series' is unlinked so the linker resolves it again. Returns how many."""
+    from util import strip_year_suffix
+    n = 0
+    rows = (
+        db.query(ReadingListItem, Series)
+        .join(Series, Series.id == ReadingListItem.series_id)
+        .filter(ReadingListItem.reading_list_id == rl.id)
+        .all()
+    )
+    for it, s in rows:
+        if not it.series_name:
+            continue
+        same_name = _norm_series_name(it.series_name) in (
+            _norm_series_name(s.series_name), _norm_series_name(strip_year_suffix(s.series_name)))
+        same_year = it.series_year is None or s.year is None or it.series_year == s.year
+        if same_name and same_year:
+            continue
+        log.warning("Reading list %r: unlinking %r #%s (%s) from series %r (%s)",
+                    rl.name, it.series_name, it.number, it.series_year, s.series_name, s.year)
+        it.series_id = None
+        it.metron_series_id = None
+        it.cv_series_id = None
+        n += 1
+    if n:
+        db.commit()
+    return n
 
 
 def _link_reading_list_items(db: Session, rl: ReadingList, block: bool = False) -> int:
@@ -2349,6 +2383,7 @@ def _link_reading_list_items(db: Session, rl: ReadingList, block: bool = False) 
     from metadata.metron_client import RateLimitedError
     monitor_all = _deserialize_monitor_types(rl.monitored_issue_types) is None
     selected = set(_deserialize_monitor_types(rl.monitored_issue_types) or [])
+    _unlink_mislinked_items(db, rl)
     pending = (
         db.query(ReadingListItem)
         .filter(ReadingListItem.reading_list_id == rl.id, ReadingListItem.series_id.is_(None))
@@ -2372,6 +2407,7 @@ def _link_reading_list_items(db: Session, rl: ReadingList, block: bool = False) 
             try:
                 s = _resolve_series_for_reading_list(
                     db, first.series_name, first.series_year, first.series_volume, block=block,
+                    metron_issue_id=first.metron_issue_id,
                 )
             except RateLimitedError as exc:
                 log.warning("Reading list %r: Metron rate limited, %s — linking continues in background", rl.name, exc)
@@ -2441,10 +2477,11 @@ def _rl_link_worker(rl_id: int | None = None) -> None:
 
 
 def _resume_reading_list_links() -> None:
-    """On startup, finish linking interrupted by a restart or rate limit."""
+    """On startup, finish linking interrupted by a restart or rate limit — and re-check every list for
+    items linked to the wrong series (the pass is free when there is nothing to do)."""
     with SessionLocal() as db:
-        unlinked = db.query(ReadingListItem.id).filter(ReadingListItem.series_id.is_(None)).first()
-    if unlinked:
+        any_items = db.query(ReadingListItem.id).first()
+    if any_items:
         _start_reading_list_link()
 
 

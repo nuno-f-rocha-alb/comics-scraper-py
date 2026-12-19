@@ -639,3 +639,17 @@ cached 60 s); choosing one adds it to the row's candidates, selects it (`local:<
 library". Frontend only — resolve/commit already took `series_id`. Radix Select type-ahead jumps by first letters (no text filter).
 Gate: `npm run build` + `npm run lint` clean; /code-review high: 0 findings; verified in the browser against the mock API
 (unmatched upload → pick "Secret Wars Journal" → main select shows it, metadata line refreshes, "Import 1 file" enabled).
+
+## §29 — Reading lists: link items by their own issue, heal wrong links
+
+**Root cause:** `_resolve_series_for_reading_list` called Metron's series search by name and took the first result with the
+same `year_began`. Metron's `name` filter is *contains*, so "Secret Wars" (2015) also returns "Deadpool's Secret Secret Wars"
+(2015) and the wrong one could win; the list's issues ended up linked (and possibly monitored) there. Metron's `/items/` has
+no series id, but each item has `metron_issue_id`: the linker now asks `issue(id)` for its series (one call per series group,
+same cost as the search) and creates/reuses *that* series. A tracked series with the same name+year still matches first (free).
+**Heal:** every linker pass (startup now always runs it, nightly, resync) unlinks items whose own series name/year differ from
+their series' (a `(YYYY)` suffix is tolerated) and relinks them. Monitored rows already added to a wrong series are not removed
+(no provenance) — unmonitor by hand. Manual edits are not healed: a series whose *Metron Series ID* was typed wrong (e.g. an
+issue's id) stays wrong — use the series id.
+Gate: 254 pytest (+3: wrong-series regression red→green, heal, suffix tolerated; two fixtures moved from search to issue
+replies); /code-review high: 2 important fixed, 1 nit skipped.
