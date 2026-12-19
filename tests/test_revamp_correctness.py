@@ -270,7 +270,7 @@ def test_reading_list_created_series_with_no_picks_is_paused(client, db, metron_
         {"name": "List"},
         {"next": None, "results": [{"order": 1, "issue_type": "Tie-In", "issue": {
             "id": 11, "number": "1", "series": {"name": "Side Story", "year_began": 2025}}}]},
-        {"results": [{"id": 77, "year_began": 2025}]},
+        {"id": 11, "series": {"id": 77}},                      # the item's own issue -> its series
         {"id": 77, "name": "Side Story", "year_began": 2025, "publisher": {"name": "DC"}},
     ])
     client.post("/api/reading-lists", json={"metron_id": 7, "issue_types": ["Core Issue"]})
