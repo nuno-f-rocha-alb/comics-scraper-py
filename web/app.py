@@ -180,11 +180,10 @@ def _refresh_series_meta_from_metron(s: Series, db: Session, block: bool = True)
     block=False (request handlers) raises RateLimitedError instead of sleeping."""
     if not s.metron_series_id:
         return False
-    from config import METRON_BASE_URL
-    from metadata.metron_client import RateLimitedError, get as metron_get
+    from metadata import metron_client
+    from metadata.metron_client import RateLimitedError
     try:
-        r = metron_get(f"{METRON_BASE_URL}/series/{s.metron_series_id}/", block=block)
-        data = r.json()
+        data = metron_client.series(s.metron_series_id, block=block)
     except RateLimitedError:
         raise  # let the caller stop the run instead of retrying blindly
     except Exception as exc:
@@ -236,14 +235,13 @@ def _refresh_one_series(s: Series, db: Session, *, force: bool = False, skip_tit
 
     RateLimitedError propagates so the caller can stop the whole run.
     """
-    from config import METRON_BASE_URL
-    from metadata.metron_client import RateLimitedError, get as metron_get
+    from metadata import metron_client
+    from metadata.metron_client import RateLimitedError
 
     # Phase 1: discover metron_series_id from comicvine_volume_id.
     if not s.metron_series_id and s.comicvine_volume_id:
         try:
-            r = metron_get(f"{METRON_BASE_URL}/series/", cv_id=s.comicvine_volume_id)
-            results = r.json().get("results", [])
+            results = metron_client.series_search(cv_id=s.comicvine_volume_id)
             if results:
                 s.metron_series_id = results[0]["id"]
         except RateLimitedError:
@@ -268,11 +266,9 @@ def _refresh_one_series(s: Series, db: Session, *, force: bool = False, skip_tit
         # Cover fallback: first-issue cover when the series has no image of its own.
         if not s.cover_image_url:
             try:
-                r2 = metron_get(
-                    f"{METRON_BASE_URL}/issue/",
+                issues = metron_client.issues_page(
                     series_id=s.metron_series_id, ordering="number", limit=1,
                 )
-                issues = r2.json().get("results", [])
                 if issues:
                     s.cover_image_url = (_extract_img(issues[0].get("image")) or "") or None
             except RateLimitedError:
@@ -324,17 +320,9 @@ def _find_issue_file(s: Series, issue_num: str, annual: bool | None = None) -> s
 
 
 def _fetch_metron_issues(metron_series_id: int, block: bool = True) -> list[dict]:
-    from config import METRON_BASE_URL
-    from metadata.metron_client import get as metron_get
+    from metadata import metron_client
 
-    issues: list[dict] = []
-    url = f"{METRON_BASE_URL}/issue/?series_id={metron_series_id}&ordering=number"
-    while url:
-        r = metron_get(url, block=block)
-        data = r.json()
-        issues.extend(data.get("results", []))
-        url = data.get("next")
-    return issues
+    return metron_client.series_issues(metron_series_id, block=block)
 
 
 def _build_issue_list(raw: list[dict], local_nums: set[str]) -> list[dict]:
@@ -454,8 +442,8 @@ def _get_or_fetch_metron_issues(
         .all()
     }
 
-    from config import METRON_BASE_URL
-    from metadata.metron_client import RateLimitedError, get as metron_get
+    from metadata import metron_client
+    from metadata.metron_client import RateLimitedError
     now = datetime.now(timezone.utc)
     seen_ids: set = set()
 
@@ -474,7 +462,7 @@ def _get_or_fetch_metron_issues(
             api_name = issue.get("name")
             if not (isinstance(api_name, list) and api_name):
                 try:
-                    detail = metron_get(f"{METRON_BASE_URL}/issue/{mid}/", block=False).json()
+                    detail = metron_client.issue(mid, block=False)
                     names = detail.get("name")
                     if isinstance(names, list) and names:
                         issue["name"] = names
@@ -560,16 +548,14 @@ def _ensure_cover_cached(metron_id: int, db: Session) -> str | None:
     if cached is not None and cached.image_url is not None:
         return cached.image_url or None
 
-    from config import METRON_BASE_URL
-    from metadata.metron_client import get as metron_get
+    from metadata import metron_client
 
     img = ""
     fields: dict = {}
     ok = False
     cover_lookup_complete = False
     try:
-        r = metron_get(f"{METRON_BASE_URL}/series/{metron_id}/")
-        data = r.json()
+        data = metron_client.series(metron_id)
         img = _extract_img(data.get("image")) or ""
         pub = data.get("publisher") or {}
         st = data.get("series_type") or {}
@@ -585,13 +571,11 @@ def _ensure_cover_cached(metron_id: int, db: Session) -> str | None:
         cover_lookup_complete = bool(img)  # primary gave an image → lookup done
         if not img:
             try:
-                r2 = metron_get(
-                    f"{METRON_BASE_URL}/issue/",
+                issues = metron_client.issues_page(
                     series_id=metron_id,
                     ordering="number",
                     limit=1,
                 )
-                issues = r2.json().get("results", [])
                 cover_lookup_complete = True  # fallback completed (image or confirmed none)
                 if issues:
                     img = _extract_img(issues[0].get("image")) or ""
@@ -663,12 +647,11 @@ def _metron_search_json(name: str, db: Session) -> list[dict]:
     name = name.strip()
     if len(name) < 2:
         return []
-    from config import METRON_BASE_URL
-    from metadata.metron_client import get as metron_get
+    from metadata import metron_client
     # API first: the cache only holds series this app already looked up, so
     # serving it on any hit hid every new series sharing a word with a cached one.
     try:
-        r = metron_get(f"{METRON_BASE_URL}/series/", name=name, block=False)
+        found = metron_client.series_search(name=name, block=False)
     except Exception:
         cache_q = db.query(MetronCache)
         for term in name.split():
@@ -690,7 +673,7 @@ def _metron_search_json(name: str, db: Session) -> list[dict]:
             for r in cache_rows
         ]
     out = []
-    for s in r.json().get("results", []):
+    for s in found:
         out.append({
             "id": s.get("id"),
             "name": s.get("series") or s.get("name"),
@@ -2276,10 +2259,10 @@ def _create_or_get_series_from_metron(metron_series_id: int, db: Session, block:
     s = db.query(Series).filter(Series.metron_series_id == metron_series_id).first()
     if s:
         return s
-    from config import METRON_BASE_URL
-    from metadata.metron_client import RateLimitedError, get as metron_get
+    from metadata import metron_client
+    from metadata.metron_client import RateLimitedError
     try:
-        data = metron_get(f"{METRON_BASE_URL}/series/{metron_series_id}/", block=block).json()
+        data = metron_client.series(metron_series_id, block=block)
     except RateLimitedError:
         raise
     except Exception as exc:
@@ -2333,10 +2316,10 @@ def _resolve_series_for_reading_list(
     s = _find_local_series(db, name, year)
     if s or not name:
         return s
-    from config import METRON_BASE_URL
-    from metadata.metron_client import RateLimitedError, get as metron_get
+    from metadata import metron_client
+    from metadata.metron_client import RateLimitedError
     try:
-        results = metron_get(f"{METRON_BASE_URL}/series/", name=name, block=block).json().get("results", [])
+        results = metron_client.series_search(name=name, block=block)
     except RateLimitedError:
         raise
     except Exception as exc:

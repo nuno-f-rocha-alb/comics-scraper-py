@@ -319,7 +319,7 @@ def test_komga_push_builds_ordered_payload(monkeypatch):
 
 
 # ── rate limit: add must not leave items permanently untracked ────────────────
-def test_rate_limited_add_links_in_background_and_monitors_only_list_issues(client, db, monkeypatch):
+def test_rate_limited_add_links_in_background_and_monitors_only_list_issues(client, db, monkeypatch, patch_metron):
     """Regression: a Metron rate limit mid-add left every unresolved series
     'untracked' for good (no retry). Now the add stops at the limit, a
     background pass links the rest (waiting the limit out) and monitors only
@@ -335,23 +335,19 @@ def test_rate_limited_add_links_in_background_and_monitors_only_list_issues(clie
     state = {"limited": True}
     series = {"Alpha": (101, 2015), "Beta": (102, 2016)}
 
-    class _R:
-        def __init__(self, d): self._d = d
-        def json(self): return self._d
-
-    def fake_get(url, *, block=True, **params):
-        if url.endswith("/reading_list/42/"): return _R(detail)
-        if url.endswith("/reading_list/42/items/"): return _R(items)
+    def fake_get(_fn, *args, block=True, **params):
+        if _fn == "reading_list": return detail
+        if _fn == "reading_list_items": return items
         if state["limited"] and not block:
             raise mc.RateLimitedError(60)
-        if url.endswith("/series/"):
+        if _fn == "series_search":
             sid, yr = series[params["name"]]
-            return _R({"results": [{"id": sid, "year_began": yr, "volume": 1}]})
-        sid = int(url.rstrip("/").rsplit("/", 1)[1])
+            return {"results": [{"id": sid, "year_began": yr, "volume": 1}]}
+        sid = args[0]  # fn == "series"
         name = next(n for n, (i, _) in series.items() if i == sid)
-        return _R(_series_detail(sid, name, year=series[name][1]))
+        return _series_detail(sid, name, year=series[name][1])
 
-    monkeypatch.setattr(mc, "get", fake_get)
+    patch_metron(fake_get)
     started = []
     monkeypatch.setattr(appmod, "_start_reading_list_link", lambda rl_id=None: started.append(rl_id))
 
@@ -372,7 +368,7 @@ def test_rate_limited_add_links_in_background_and_monitors_only_list_issues(clie
     assert mon == {(alpha.id, "1"), (beta.id, "2")}        # only core issues; tie-in #5 not tracked
 
 
-def test_rate_limit_still_links_locally_tracked_series(client, db, monkeypatch):
+def test_rate_limit_still_links_locally_tracked_series(client, db, monkeypatch, patch_metron):
     # A remote-only series hits the limit first; a later, already-tracked series
     # must still link in the same (sync) pass without waiting for the background.
     import metadata.metron_client as mc
@@ -382,16 +378,12 @@ def test_rate_limit_still_links_locally_tracked_series(client, db, monkeypatch):
         _item(2, "Core Issue", 12, "1", "Local One", 2020, 902),
     ]}
 
-    class _R:
-        def __init__(self, d): self._d = d
-        def json(self): return self._d
-
-    def fake_get(url, *, block=True, **params):
-        if url.endswith("/reading_list/5/"): return _R({"name": "L"})
-        if url.endswith("/reading_list/5/items/"): return _R(items)
+    def fake_get(_fn, *args, block=True, **params):
+        if _fn == "reading_list": return {"name": "L"}
+        if _fn == "reading_list_items": return items
         raise mc.RateLimitedError(60)
 
-    monkeypatch.setattr(mc, "get", fake_get)
+    patch_metron(fake_get)
     monkeypatch.setattr(appmod, "_start_reading_list_link", lambda rl_id=None: None)
     body = client.post("/api/reading-lists", json={"metron_id": 5, "issue_types": None}).json()
     assert body["unlinked"] == 1  # only the remote one is left

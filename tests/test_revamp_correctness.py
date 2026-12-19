@@ -218,7 +218,7 @@ def test_metron_search_queries_api_even_with_cache_hit(db, metron_get):
     assert [r["id"] for r in out] == [2]
 
 
-def test_metron_search_falls_back_to_cache_when_rate_limited(db, monkeypatch):
+def test_metron_search_falls_back_to_cache_when_rate_limited(db, patch_metron):
     import metadata.metron_client as mc
     db.add(MetronCache(metron_id=1, name="Midnight Sons", image_url=""))
     db.commit()
@@ -226,21 +226,21 @@ def test_metron_search_falls_back_to_cache_when_rate_limited(db, monkeypatch):
     def _limited(*a, **k):
         raise mc.RateLimitedError(30)
 
-    monkeypatch.setattr(mc, "get", _limited)
+    patch_metron(_limited)
     assert [r["id"] for r in appmod._metron_search_json("Midnight", db)] == [1]
 
 
 # ── 10. bulk refresh never blocks on a rate limit ────────────────────────────
-def test_bulk_refresh_is_non_blocking(client, db, monkeypatch):
+def test_bulk_refresh_is_non_blocking(client, db, patch_metron):
     import metadata.metron_client as mc
     s = _series(db, metron_series_id=5)
     seen = {}
 
-    def _limited(url, *, block=True, **params):
+    def _limited(_fn, *args, block=True, **params):
         seen["block"] = block
         raise mc.RateLimitedError(30)
 
-    monkeypatch.setattr(mc, "get", _limited)
+    patch_metron(_limited)
     r = client.post("/api/series/bulk/refresh", json={"ids": [s.id]})
     assert r.status_code == 200
     assert seen["block"] is False

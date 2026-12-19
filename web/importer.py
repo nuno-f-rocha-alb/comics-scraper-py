@@ -178,13 +178,12 @@ def _issue_meta(metron_series_id: int | None, number: str) -> dict | None:
     """Title + store date from Metron (block=False — request thread). None on any failure."""
     if not metron_series_id:
         return None
-    from config import METRON_BASE_URL
-    from metadata.metron_client import get as metron_get
+    from metadata import metron_client
     try:
-        res = metron_get(f"{METRON_BASE_URL}/issue/", series_id=metron_series_id, number=number, block=False).json().get("results", [])
+        res = metron_client.issues_page(series_id=metron_series_id, number=number, block=False)
         if not res:
             return None
-        issue = metron_get(f"{METRON_BASE_URL}/issue/{res[0]['id']}/", block=False).json()
+        issue = metron_client.issue(res[0]["id"], block=False)
         name = issue.get("name")
         return {
             "title": ", ".join(name) if isinstance(name, list) else (name or ""),

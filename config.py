@@ -60,7 +60,12 @@ HEADERS_APP = {
 PUID = int(os.getenv("PUID", 1000))
 PGID = int(os.getenv("PGID", 1000))
 
-METRON_BASE_URL = "https://metron.cloud/api"
+# Overridable only to point tests/runtime checks at a fake Metron server.
+METRON_BASE_URL = os.getenv("METRON_BASE_URL", "https://metron.cloud/api").rstrip("/")
+# Metron API token (Bearer) — metron.cloud account → API token. Env-only.
+METRON_API_TOKEN = os.getenv("METRON_API_TOKEN", "")
+# Legacy Basic-auth credentials: no longer used (mokkari is token-only); kept so the
+# client can log a clear "set METRON_API_TOKEN" error instead of failing silently.
 METRON_USER = os.getenv("METRON_USER", "")
 METRON_PASS = os.getenv("METRON_PASS", "")
 # Optional proxy for Metron API calls only (e.g. http://user:pass@host:port) —

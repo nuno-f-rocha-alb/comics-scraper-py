@@ -31,8 +31,17 @@ SQLite DB at `/app/cache/comics.db`, managed by SQLAlchemy (`web/models.py`).
   issue is found — via `metron_refresh.run_refresh(force=True, skip_titles=False)`. Metron is otherwise only
   hit by explicit user actions (Add-Series search — API-first, cache only on error — "Fetch from Metron",
   manual/bulk refresh, reading-list search). Request handlers call Metron with `block=False`.
-- **Metron proxy:** env-only `METRON_PROXY_URL` (empty = direct) routes only `metron_client.get` through a proxy
-  (passed per request, so an env `HTTPS_PROXY` can't override it). For an IP blocked by metron.cloud.
+- **Metron client = mokkari** (`metadata/metron_client.py` is the ONLY module that imports it; env-only
+  `METRON_API_TOKEN`, Bearer auth; `METRON_USER/PASS` are dead). Public functions (`series`, `series_search`,
+  `issue`, `issues_page`, `series_issues`, `reading_list*`) return plain dicts in the raw Metron JSON shape
+  (`model_dump(mode="json", by_alias=True)`), so DB caches/tests keep one format. Searches read page 1 only
+  (`_page`); issue lists/reading-list items follow every page. Reading lists skip mokkari's models on purpose
+  (Metron's `/items/` has no `series.id`, the model requires it). Pacing is our own `_Limiter`: `block=False`
+  (handlers) raises `RateLimitedError`, never sleeps; `block=True` sleeps ≤300 s, longer (daily window)
+  raises; background calls stop at 100 daily requests left. Missing token → `MetronUnavailable` (a
+  `requests.ConnectionError`, so existing fallbacks work). mokkari is pinned (`_get`/`_get_results` are private).
+- **Metron proxy:** env-only `METRON_PROXY_URL` (empty = direct) is applied in `_Session._build_http_session`
+  (`trust_env=False`, so an env `HTTPS_PROXY` can't override it). For an IP blocked by metron.cloud.
 - **Opt-in Haiku name fallback** (`comic_search/llm_match.py`, env-only `ANTHROPIC_API_KEY` / `ANTHROPIC_MODEL`
   default `claude-haiku-5-5`): in `worker._search_for_issue`, only when the deterministic title match found
   nothing but posts with the right issue number exist, the model picks which (if any) is the same series.
@@ -93,7 +102,7 @@ needs (filtered by `issue_type`: Core/Tie-In/Prologue/Epilogue), exports a **CBL
 ## Backend tests (`tests/`) — run in a prod-faithful container
 Backend deps (sqlalchemy/comicapi/…) aren't on the host, so tests run inside the same `python:3.12`
 image as prod. `pytest` mocks every external boundary (DB → temp SQLite, comics → temp dir, worker
-stubbed, Metron → `metron_get` fixture), so no network/library state is needed.
+stubbed, Metron → `metron_get` / `patch_metron` fixtures), so no network/library state is needed.
 ```powershell
 docker build -f Dockerfile.test -t comics-test .            # once; rebuild only when requirements.txt changes
 docker run --rm -v "${PWD}:/app" -w /app comics-test pytest -q

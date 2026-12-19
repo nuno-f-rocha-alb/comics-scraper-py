@@ -80,12 +80,12 @@ def test_no_metron_id_and_no_cv_id_is_noop(db, metron_get):
     assert appmod._refresh_one_series(s, db, force=True) is False
 
 
-def test_rate_limit_propagates(db, monkeypatch):
+def test_rate_limit_propagates(db, patch_metron):
     # A RateLimitedError on the detail call must propagate so the worker stops,
     # not get swallowed into a silent "False".
     def boom(*a, **k):
         raise RateLimitedError(60)
-    monkeypatch.setattr(mc, "get", boom)
+    patch_metron(boom)
     s = _mk(db, metron_series_id=1)
     with pytest.raises(RateLimitedError):
         appmod._refresh_one_series(s, db, force=True)
