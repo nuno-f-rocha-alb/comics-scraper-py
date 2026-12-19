@@ -527,3 +527,16 @@ itself linked fully (`0 item(s) still unlinked`, §17 fix works). Restarts at 01
 staging, so in-flight scraper batches are lost — expected, not a bug.
 **Gate:** 193 pytest (+3: zip→cbz, cbz untouched, Metron connect-failure fail-fast); /code-review: 1 pre-existing
 (unmigrated library .zip), 1 nit deferred (linker skips series while Metron is down).
+
+## §20 — scraper-volume-dedup (from `comic_downloader (2).log`)
+
+Root cause of the "No such file or directory … .zip -> .cbz" errors (12) and, worse, of **wrong files installed**:
+the scraper search for "Runaways" also returns posts of later volumes ("#1 (2017)", "(2025)"). They pass the
+name/year filters (year only has a lower bound; `issue_max` is per series) and are staged under
+`<series> #NNN (<entry year>)`, the *same* name as the real issue → the later download overwrote the earlier one,
+the first batch entry installed the later volume's file, the second failed. 37 collisions / 11 series in one log
+(Ms. Marvel, Inferno, Old Man Logan, Renew Your Vows, Runaways, Silver Surfer, Spider-Verse, Weirdworld, X-Men '92…).
+Fix: posts sorted earliest-year first and one post per (regular|annual, `norm_issue_number`) is kept; later-volume
+duplicates are logged and ignored. Issues that exist only in a later volume still download.
+**Not repaired:** files already installed from such collisions (see wiki: re-check those series).
+Gate: 195 pytest (+2); /code-review: 1 pre-existing (installed files), 1 nit.

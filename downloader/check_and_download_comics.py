@@ -133,6 +133,12 @@ def check_and_download_comics(
     # metadata and install into the library in batch at the end.
     downloaded: list[tuple] = []
 
+    # Later volumes with the same name ("Runaways #1 (2017)") share the series search and
+    # the staged file name, so a later download overwrote the real issue. Earliest year
+    # first + one post per (type, issue number) keeps the series' own volume.
+    available_comics = sorted(available_comics, key=lambda t: int(extract_year_from_comic_title(t[0]) or 9999))
+    taken_issues = set()
+
     for title, comic_url in available_comics:
 
         normalized_title = normalize_title(title)
@@ -204,6 +210,12 @@ def check_and_download_comics(
             if norm_issue_number(issue_number) not in monitored:
                 logging.info(f"Ignoring {title}: issue #{issue_number} not in monitored set.")
                 continue
+
+        issue_key = (is_annual, norm_issue_number(issue_number))
+        if issue_key in taken_issues:
+            logging.info(f"Ignoring {title}: issue #{issue_number} already taken by an earlier-year post (another volume).")
+            continue
+        taken_issues.add(issue_key)
 
         if is_annual:
             if existing_annual_files is None:
