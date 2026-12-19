@@ -167,3 +167,13 @@ def test_worker_rejects_foreign_post_url():
 
     with pytest.raises(Exception, match="non-getcomics"):
         worker._download_issue(_S(), "350", post_url="https://evil.example/x")
+
+
+def test_poll_ignores_post_of_another_volume_year(db, monkeypatch):
+    # 'Spider-Verse #1 (2019)' must not bind to the only tracked 'Spider-Verse' (2015), single candidate or not.
+    s = Series(publisher="Marvel", series_name="Spider-Verse", year=2015, enabled=True, metron_series_id=9)
+    db.add(s); db.commit()
+    _feed(monkeypatch, [_fe("Spider-Verse", 1, year=2019), _fe("Spider-Verse", 2, year=2015)])
+    _spy_enqueue(monkeypatch)
+    assert poll_feed_and_enqueue()["enqueued"] == 1
+    assert [j.issue_number for j in db.query(DownloadJob).filter_by(series_id=s.id)] == ["2"]
