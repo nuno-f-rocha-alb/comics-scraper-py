@@ -401,6 +401,7 @@ export interface ReadingListCard {
   image_url: string | null
   average_rating: number | null
   num_items: number
+  unlinked: number  // items not yet linked to a series (Metron rate limit) — resolved in the background
   monitored_issue_types: string[] | null  // null = monitor all, [] = none, [..] = specific types
   owned: number
   total: number

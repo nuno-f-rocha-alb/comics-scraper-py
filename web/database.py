@@ -68,6 +68,13 @@ def migrate_columns():
             if "url" not in dj_cols:
                 conn.execute(text("ALTER TABLE download_jobs ADD COLUMN url TEXT"))
 
+        # Reading-list items keep the Metron volume so the (resumable) series
+        # linker can pick the right volume when two start the same year.
+        if "reading_list_items" in tables:
+            rli_cols = [c["name"] for c in inspector.get_columns("reading_list_items")]
+            if "series_volume" not in rli_cols:
+                conn.execute(text("ALTER TABLE reading_list_items ADD COLUMN series_volume INTEGER"))
+
         conn.commit()
 
 

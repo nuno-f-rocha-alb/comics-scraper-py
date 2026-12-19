@@ -1,6 +1,7 @@
 import logging
 import os
 import re
+import threading
 import time
 import requests
 from contextlib import asynccontextmanager
@@ -36,6 +37,7 @@ async def lifespan(app: FastAPI):
     init_db()
     from web import worker
     worker.start()
+    _resume_reading_list_links()
     yield
 
 
@@ -2253,7 +2255,7 @@ def _deserialize_monitor_types(value: str | None) -> list[str] | None:
     return [t for t in value.split(",") if t]
 
 
-def _create_or_get_series_from_metron(metron_series_id: int, db: Session) -> Series | None:
+def _create_or_get_series_from_metron(metron_series_id: int, db: Session, block: bool = False) -> Series | None:
     """Find a local Series by metron_series_id, or create it from Metron detail."""
     s = db.query(Series).filter(Series.metron_series_id == metron_series_id).first()
     if s:
@@ -2261,7 +2263,7 @@ def _create_or_get_series_from_metron(metron_series_id: int, db: Session) -> Ser
     from config import METRON_BASE_URL
     from metadata.metron_client import RateLimitedError, get as metron_get
     try:
-        data = metron_get(f"{METRON_BASE_URL}/series/{metron_series_id}/", block=False).json()
+        data = metron_get(f"{METRON_BASE_URL}/series/{metron_series_id}/", block=block).json()
     except RateLimitedError:
         raise
     except Exception as exc:
@@ -2305,19 +2307,23 @@ def _find_local_series(db: Session, name: str | None, year: int | None) -> Serie
 
 
 def _resolve_series_for_reading_list(
-    db: Session, name: str | None, year: int | None, volume: int | None = None,
+    db: Session, name: str | None, year: int | None, volume: int | None = None, block: bool = False,
 ) -> Series | None:
     """Find the local Series for a reading-list item by name + year. If none is
     tracked, resolve the Metron series id via search (matching year_began/volume)
-    and create it. Never blocks the add on Metron — returns None on any failure."""
+    and create it. Returns None when Metron has no match or errors. A rate limit
+    is re-raised when block=False (caller stops and retries in the background);
+    block=True waits it out (background linker only)."""
     s = _find_local_series(db, name, year)
     if s or not name:
         return s
     from config import METRON_BASE_URL
-    from metadata.metron_client import get as metron_get
+    from metadata.metron_client import RateLimitedError, get as metron_get
     try:
-        results = metron_get(f"{METRON_BASE_URL}/series/", name=name, block=False).json().get("results", [])
-    except Exception as exc:  # incl. RateLimitedError — don't fail the whole add
+        results = metron_get(f"{METRON_BASE_URL}/series/", name=name, block=block).json().get("results", [])
+    except RateLimitedError:
+        raise
+    except Exception as exc:
         log.warning("Metron series search failed for %r: %s", name, exc)
         return None
     match = next(
@@ -2327,10 +2333,124 @@ def _resolve_series_for_reading_list(
     if not match:
         return None
     try:
-        return _create_or_get_series_from_metron(match["id"], db)
+        return _create_or_get_series_from_metron(match["id"], db, block=block)
+    except RateLimitedError:
+        raise
     except Exception as exc:
         log.warning("Could not create series %r from Metron: %s", name, exc)
         return None
+
+
+def _link_reading_list_items(db: Session, rl: ReadingList, block: bool = False) -> int:
+    """Link the list's still-unlinked items to a local Series (creating it from
+    Metron when needed) and monitor the selected issue types. Idempotent and
+    resumable: each series is committed as it resolves, so a rate limit (block=
+    False → stop the pass) or a restart loses nothing; the background linker /
+    nightly job just call it again. Returns how many items are still unlinked."""
+    from metadata.metron_client import RateLimitedError
+    monitor_all = _deserialize_monitor_types(rl.monitored_issue_types) is None
+    selected = set(_deserialize_monitor_types(rl.monitored_issue_types) or [])
+    pending = (
+        db.query(ReadingListItem)
+        .filter(ReadingListItem.reading_list_id == rl.id, ReadingListItem.series_id.is_(None))
+        .order_by(ReadingListItem.order)
+        .all()
+    )
+    groups: dict[tuple, list[ReadingListItem]] = {}
+    for it in pending:
+        groups.setdefault(((it.series_name or "").strip().lower(), it.series_year, it.series_volume), []).append(it)
+
+    # Rows are only added to a series this pass created, or one already in
+    # selective mode — a monitor-all series already covers the list's issues,
+    # and a first row would silently narrow it to just these.
+    preexisting = {sid for (sid,) in db.query(Series.id)}
+    limited = False
+    for items in groups.values():
+        first = items[0]
+        if limited:  # past the limit only already-tracked series can still link
+            s = _find_local_series(db, first.series_name, first.series_year)
+        else:
+            try:
+                s = _resolve_series_for_reading_list(
+                    db, first.series_name, first.series_year, first.series_volume, block=block,
+                )
+            except RateLimitedError as exc:
+                log.warning("Reading list %r: Metron rate limited, %s — linking continues in background", rl.name, exc)
+                limited = True
+                continue
+        if not s:
+            continue
+        may_monitor = s.id not in preexisting or monitored_sets(db, s.id)[0] is not None
+        monitored_any = False
+        # Track monitors added in THIS group: the session is autoflush=False, so
+        # the dedup query can't see a pending row from a prior iteration — two
+        # items for the same series+number (multiple printings) would collide.
+        seen: set[str] = set()
+        for it in items:
+            it.series_id = s.id
+            it.metron_series_id = s.metron_series_id
+            it.cv_series_id = s.comicvine_volume_id
+            if not (may_monitor and (monitor_all or it.issue_type in selected)):
+                continue
+            num = norm_issue_number(it.number)
+            monitored_any = True
+            if num in seen:
+                continue
+            seen.add(num)
+            # SAVEPOINT so a unique clash (already monitored by another list/run)
+            # is contained instead of poisoning the whole transaction.
+            try:
+                with db.begin_nested():
+                    db.add(MonitoredIssue(series_id=s.id, issue_number=num, issue_type="regular"))
+                    db.flush()
+            except IntegrityError:
+                pass
+        # A series this pass created with none of its items selected has no rows,
+        # which per-type means monitor-all — pause it so "monitor none" holds.
+        if s.id not in preexisting and not monitored_any:
+            s.enabled = False
+        db.commit()
+    return (
+        db.query(ReadingListItem)
+        .filter(ReadingListItem.reading_list_id == rl.id, ReadingListItem.series_id.is_(None))
+        .count()
+    )
+
+
+# One linker at a time: Metron's rate limit is global, so parallel runs would
+# only fight over the cooldown.
+_rl_link_lock = threading.Lock()
+
+
+def _rl_link_worker(rl_id: int | None = None) -> None:
+    """Link unlinked reading-list items, waiting out Metron rate limits.
+    rl_id=None → every list that still has unlinked items (nightly/startup)."""
+    try:
+        with _rl_link_lock, SessionLocal() as db:
+            q = db.query(ReadingList)
+            if rl_id is not None:
+                q = q.filter(ReadingList.id == rl_id)
+            for rl in q.all():
+                try:
+                    left = _link_reading_list_items(db, rl, block=True)
+                    log.info("Reading list %r: %d item(s) still unlinked after linking", rl.name, left)
+                except Exception:  # one bad list (e.g. resynced mid-run) must not block the rest
+                    db.rollback()
+                    log.exception("Reading-list linker failed for %r", rl.name)
+    except Exception:
+        log.exception("Reading-list linker failed")
+
+
+def _resume_reading_list_links() -> None:
+    """On startup, finish linking interrupted by a restart or rate limit."""
+    with SessionLocal() as db:
+        unlinked = db.query(ReadingListItem.id).filter(ReadingListItem.series_id.is_(None)).first()
+    if unlinked:
+        _start_reading_list_link()
+
+
+def _start_reading_list_link(rl_id: int | None = None) -> None:
+    threading.Thread(target=_rl_link_worker, args=(rl_id,), daemon=True, name="rl-link").start()
 
 
 def _reading_list_dict(rl: ReadingList, db: Session) -> dict:
@@ -2348,6 +2468,7 @@ def _reading_list_dict(rl: ReadingList, db: Session) -> dict:
         "monitored_issue_types": _deserialize_monitor_types(rl.monitored_issue_types),
         "owned": owned,
         "total": len(items),
+        "unlinked": sum(1 for it in items if not it.series_id),
         "synced_at": rl.synced_at.isoformat() if rl.synced_at else None,
     }
 
@@ -2476,70 +2597,31 @@ def api_reading_list_add(payload: ReadingListAdd, db: Session = Depends(get_db))
     rl.synced_at = datetime.now(timezone.utc)
     db.flush()
 
-    # Replace items wholesale (cheap; lists are small).
+    # Replace items wholesale (cheap; lists are small). Series linking is a
+    # separate resumable pass below — a Metron rate limit must not leave items
+    # permanently untracked.
     db.query(ReadingListItem).filter(ReadingListItem.reading_list_id == rl.id).delete()
-
-    # The Metron items payload has no series id, so link by name + year (matches
-    # already-tracked series with no Metron call; resolves/creates the rest).
-    series_cache: dict[tuple, Series | None] = {}
-    # Rows are only added to a series this add created, or one already in
-    # selective mode — a monitor-all series already covers the list's issues,
-    # and a first row would silently narrow it to just these.
-    preexisting = {sid for (sid,) in db.query(Series.id)}
-    may_monitor: dict[int, bool] = {}
-    # Track monitors added in THIS loop. The session is autoflush=False, so the
-    # dedup query below can't see a pending row from a prior iteration — two list
-    # items for the same series+number (e.g. multiple printings) would otherwise
-    # both insert and collide on the unique constraint at commit.
-    monitored_seen: set[tuple[int, str]] = set()
     for p in parsed:
-        key = ((p["series_name"] or "").strip().lower(), p["series_year"], p.get("series_volume"))
-        if key not in series_cache:
-            series_cache[key] = _resolve_series_for_reading_list(
-                db, p["series_name"], p["series_year"], p.get("series_volume"),
-            )
-        s = series_cache[key]
-        item = ReadingListItem(
+        db.add(ReadingListItem(
             reading_list_id=rl.id,
             order=p["order"],
             issue_type=p["issue_type"],
             metron_issue_id=p["metron_issue_id"],
-            metron_series_id=(s.metron_series_id if s else None),
             series_name=p["series_name"],
             series_year=p["series_year"],
+            series_volume=p.get("series_volume"),
             number=p["number"],
             cover_year=p["cover_year"],
             cv_issue_id=p["cv_issue_id"],
-            cv_series_id=(s.comicvine_volume_id if s else None),
-            series_id=(s.id if s else None),
-        )
-        db.add(item)
-        # Monitor selected issue types (all when issue_types was None).
-        if s and s.id not in may_monitor:
-            may_monitor[s.id] = s.id not in preexisting or monitored_sets(db, s.id)[0] is not None
-        if s and may_monitor[s.id] and (monitor_all or p["issue_type"] in selected):
-            num = norm_issue_number(p["number"])
-            mkey = (s.id, num)
-            if mkey not in monitored_seen:
-                monitored_seen.add(mkey)
-                # SAVEPOINT so a unique clash — this list has the issue twice, or
-                # a prior list/run already monitors it — is contained instead of
-                # poisoning the whole reading-list transaction (which then made
-                # every subsequent series creation fail). ponytail: one savepoint
-                # per monitored issue; fine because lists are small.
-                try:
-                    with db.begin_nested():
-                        db.add(MonitoredIssue(series_id=s.id, issue_number=num, issue_type="regular"))
-                        db.flush()
-                except IntegrityError:
-                    pass  # already monitored — fine
+        ))
+    db.commit()
 
-    # A series this add created with none of its items selected has no rows, which
-    # per-type means monitor-all — pause it instead so "monitor none" holds.
-    monitored_ids = {sid for sid, _ in monitored_seen}
-    for s in {s.id: s for s in series_cache.values() if s}.values():
-        if s.id not in preexisting and s.id not in monitored_ids:
-            s.enabled = False
+    # The Metron items payload has no series id, so link by name + year (matches
+    # already-tracked series with no Metron call; resolves/creates the rest).
+    # Non-blocking here: on a rate limit the pass stops and a background thread
+    # (which waits the limit out) finishes the rest.
+    if _link_reading_list_items(db, rl, block=False):
+        _start_reading_list_link(rl.id)
 
     db.commit()
     db.refresh(rl)

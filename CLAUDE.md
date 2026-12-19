@@ -75,6 +75,9 @@ needs (filtered by `issue_type`: Core/Tie-In/Prologue/Epilogue), exports a **CBL
 - **Nightly Komga re-push** (`scheduler._wrapped_komga_nightly`, `KOMGA_NIGHTLY_CRON` default `30 3 * * *`)
   create-or-updates every reading list on Komga so issues added since are picked up; no-op when unconfigured.
   Shares `web/app.py:_push_reading_list_komga` with the manual push route.
+- **Rate-limit resilient add:** the add route only stores items and links series non-blocking; on a Metron
+  rate limit a background `rl-link` thread (blocking, resumable, per-series commit) finishes linking + monitoring.
+  Also resumed on startup and nightly (`rl_link_nightly`, 03:15). Only list issues of the chosen types are monitored.
 - **Phase B (deferred):** auto-suggest lists with ≥X% owned (needs a bounded background scan — Metron has no
   reverse "lists containing issue X" lookup). See `specs/reading-lists.md`.
 

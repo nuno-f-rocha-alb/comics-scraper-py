@@ -195,6 +195,7 @@ class ReadingListItem(Base):
     metron_series_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     series_name: Mapped[str | None] = mapped_column(String, nullable=True)
     series_year: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    series_volume: Mapped[int | None] = mapped_column(Integer, nullable=True)
     number: Mapped[str | None] = mapped_column(String, nullable=True)
     cover_year: Mapped[int | None] = mapped_column(Integer, nullable=True)
     cv_issue_id: Mapped[int | None] = mapped_column(Integer, nullable=True)

@@ -30,6 +30,7 @@ export function ReadingListDetail() {
     queryKey: ["reading-list", rlId],
     queryFn: () => getReadingListDetail(rlId),
     enabled: validId,
+    refetchInterval: (q) => ((q.state.data?.unlinked ?? 0) > 0 ? 10_000 : false),  // poll while linking
   })
   const komga = useQuery({ queryKey: ["komga-status"], queryFn: getKomgaStatus })
 
@@ -64,6 +65,11 @@ export function ReadingListDetail() {
               {data.list_type ? ` · ${data.list_type}` : ""}
               {data.attribution_source ? ` · ${data.attribution_source}` : ""}
             </p>
+            {data.unlinked > 0 && (
+              <p className="mt-1 text-sm text-muted-foreground">
+                {data.unlinked} issues still being linked to series (Metron rate limit) — retried automatically.
+              </p>
+            )}
           </div>
           <div className="flex flex-wrap gap-2">
             <Button asChild variant="outline" size="sm">

@@ -470,3 +470,20 @@ Triggered by "Absolute Cassandra Cain #1" never downloading. Root causes, in ord
 16 llm tests green on host with stubs, full suite via CI (Docker was down locally). /code-review: 3 nits
 (2 fixed, 1 skipped: live Anthropic call unverifiable without a key — check the `LLM match:` INFO log after
 setting `ANTHROPIC_API_KEY`).
+
+## §17 — reading-list-ratelimit (resumable series linking)
+
+Triggered by adding Metron's "Secret Wars" list (229 issues, ~50 series): Metron's burst limit hit after a
+few calls and every remaining series failed `block=False` instantly → their items were stored with
+`series_id=NULL` ("untracked", never monitored) and **nothing ever retried** (only a manual resync, which
+redoes everything and hits the limit again).
+Fix: `api_reading_list_add` now only persists list + items (new `series_volume` column, migrated), then runs
+`_link_reading_list_items` — idempotent/resumable, commits per series, stops Metron calls at the first
+`RateLimitedError` (still links locally-tracked series). If items remain, a daemon thread (`rl-link`,
+`block=True`, one at a time via `_rl_link_lock`) finishes them waiting out the limit. Safety nets: runs on
+startup (`_resume_reading_list_links`) and nightly 03:15 (`rl_link_nightly`). API exposes `unlinked`; the
+detail page shows a note and polls while >0. Monitoring is unchanged: **only the list's issues of the
+selected types** are monitored (never the whole series); a series created with none selected is paused.
+**Gate:** 157 pytest (+2: rate-limited add → background link → only core issues monitored; local series link
+past the limit), frontend build+lint clean, /code-review: 1 important + 1 nit fixed, 2 nits deferred
+(permanently unmatched series re-searched per restart/night + UI polls while any stays unlinked).

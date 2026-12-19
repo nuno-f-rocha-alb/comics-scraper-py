@@ -126,6 +126,16 @@ def _wrapped_metron_nightly() -> None:
         log.warning("Nightly Metron refresh failed to start: %s", exc)
 
 
+def _wrapped_rl_link_nightly() -> None:
+    """Nightly safety net: retry reading-list items that never got linked to a
+    series (Metron error / no match yet). Blocks through rate limits."""
+    try:
+        from web.app import _rl_link_worker
+        _rl_link_worker()
+    except Exception as exc:
+        log.warning("Nightly reading-list link failed: %s", exc)
+
+
 def _wrapped_komga_nightly() -> None:
     """Nightly: re-push every reading list to Komga so newly-downloaded issues
     get added automatically (create-or-update). No-op when Komga isn't set."""
@@ -246,6 +256,13 @@ def start_scheduler() -> None:
         _scheduler.add_job(_wrapped_metron_nightly, trigger=CronTrigger(hour=3), id=_METRON_NIGHTLY_JOB_ID, replace_existing=True)
         _nightly_desc = "0 3 * * * (fallback)"
         log.warning("Invalid METRON_NIGHTLY_CRON %r — using 03:00 daily.", _METRON_NIGHTLY_CRON)
+    # Retry unlinked reading-list items just before the Komga re-push.
+    _scheduler.add_job(
+        _wrapped_rl_link_nightly,
+        trigger=CronTrigger(hour=3, minute=15),
+        id="rl_link_nightly",
+        replace_existing=True,
+    )
     # Nightly Komga read-list re-push (no-op when Komga unconfigured).
     try:
         _scheduler.add_job(

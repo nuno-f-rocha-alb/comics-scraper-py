@@ -316,3 +316,82 @@ def test_komga_push_builds_ordered_payload(monkeypatch):
     assert res["unmatched"] == ["Absolute Flash #99"]
     assert fake.posted["bookIds"] == ["bk1"]
     assert fake.posted["ordered"] is True
+
+
+# ── rate limit: add must not leave items permanently untracked ────────────────
+def test_rate_limited_add_links_in_background_and_monitors_only_list_issues(client, db, monkeypatch):
+    """Regression: a Metron rate limit mid-add left every unresolved series
+    'untracked' for good (no retry). Now the add stops at the limit, a
+    background pass links the rest (waiting the limit out) and monitors only
+    the list's selected issues."""
+    import metadata.metron_client as mc
+
+    detail = {"name": "Big List"}
+    items = {"next": None, "results": [
+        _item(1, "Core Issue", 11, "1", "Alpha", 2015, 901),
+        _item(2, "Tie-In", 12, "5", "Alpha", 2015, 902),
+        _item(3, "Core Issue", 13, "2", "Beta", 2016, 903),
+    ]}
+    state = {"limited": True}
+    series = {"Alpha": (101, 2015), "Beta": (102, 2016)}
+
+    class _R:
+        def __init__(self, d): self._d = d
+        def json(self): return self._d
+
+    def fake_get(url, *, block=True, **params):
+        if url.endswith("/reading_list/42/"): return _R(detail)
+        if url.endswith("/reading_list/42/items/"): return _R(items)
+        if state["limited"] and not block:
+            raise mc.RateLimitedError(60)
+        if url.endswith("/series/"):
+            sid, yr = series[params["name"]]
+            return _R({"results": [{"id": sid, "year_began": yr, "volume": 1}]})
+        sid = int(url.rstrip("/").rsplit("/", 1)[1])
+        name = next(n for n, (i, _) in series.items() if i == sid)
+        return _R(_series_detail(sid, name, year=series[name][1]))
+
+    monkeypatch.setattr(mc, "get", fake_get)
+    started = []
+    monkeypatch.setattr(appmod, "_start_reading_list_link", lambda rl_id=None: started.append(rl_id))
+
+    r = client.post("/api/reading-lists", json={"metron_id": 42, "issue_types": ["Core Issue"]})
+    assert r.status_code == 201, r.text
+    body = r.json()
+    assert body["total"] == 3 and body["unlinked"] == 3   # stopped at the limit, nothing lost
+    assert started == [body["id"]]                         # background pass scheduled
+    assert db.query(Series).count() == 0
+
+    state["limited"] = False
+    appmod._rl_link_worker(body["id"])                     # what the background thread runs
+    db.expire_all()
+    assert client.get(f"/api/reading-lists/{body['id']}").json()["unlinked"] == 0
+    alpha = db.query(Series).filter(Series.metron_series_id == 101).one()
+    beta = db.query(Series).filter(Series.metron_series_id == 102).one()
+    mon = {(m.series_id, m.issue_number) for m in db.query(MonitoredIssue).all()}
+    assert mon == {(alpha.id, "1"), (beta.id, "2")}        # only core issues; tie-in #5 not tracked
+
+
+def test_rate_limit_still_links_locally_tracked_series(client, db, monkeypatch):
+    # A remote-only series hits the limit first; a later, already-tracked series
+    # must still link in the same (sync) pass without waiting for the background.
+    import metadata.metron_client as mc
+    db.add(Series(publisher="DC", series_name="Local One", year=2020)); db.commit()
+    items = {"next": None, "results": [
+        _item(1, "Core Issue", 11, "1", "Remote One", 2015, 901),
+        _item(2, "Core Issue", 12, "1", "Local One", 2020, 902),
+    ]}
+
+    class _R:
+        def __init__(self, d): self._d = d
+        def json(self): return self._d
+
+    def fake_get(url, *, block=True, **params):
+        if url.endswith("/reading_list/5/"): return _R({"name": "L"})
+        if url.endswith("/reading_list/5/items/"): return _R(items)
+        raise mc.RateLimitedError(60)
+
+    monkeypatch.setattr(mc, "get", fake_get)
+    monkeypatch.setattr(appmod, "_start_reading_list_link", lambda rl_id=None: None)
+    body = client.post("/api/reading-lists", json={"metron_id": 5, "issue_types": None}).json()
+    assert body["unlinked"] == 1  # only the remote one is left
