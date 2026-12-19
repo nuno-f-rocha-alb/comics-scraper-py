@@ -2,9 +2,18 @@ import itertools
 import time
 import logging
 import requests
-from config import METRON_BASE_URL, METRON_USER, METRON_PASS, HEADERS_APP
+from config import METRON_BASE_URL, METRON_USER, METRON_PASS, METRON_PROXY_URL, HEADERS_APP
 
 log = logging.getLogger(__name__)
+
+def _proxies_for(url: str) -> dict | None:
+    return {"http": url, "https": url} if url else None
+
+
+# Passed per request (not via Session.proxies): requests lets HTTPS_PROXY & co
+# from the environment override the session's proxies, but never a per-request
+# value. None = same behaviour as before.
+_PROXIES = _proxies_for(METRON_PROXY_URL)
 
 _session = requests.Session()
 _session.auth = (METRON_USER, METRON_PASS)
@@ -70,7 +79,7 @@ def get(url, *, block: bool = True, **params):
     log.debug("Metron GET #%d %s params=%s block=%s", req_id, short, params or {}, block)
     t0 = time.monotonic()
     try:
-        r = _session.get(url, params=params or None, timeout=15)
+        r = _session.get(url, params=params or None, timeout=15, proxies=_PROXIES)
     except (requests.ConnectionError, requests.Timeout):
         _down_until = time.time() + _DOWN_SECONDS
         log.warning("Metron unreachable — failing fast for %ds", _DOWN_SECONDS)
@@ -92,7 +101,7 @@ def get(url, *, block: bool = True, **params):
             raise RateLimitedError(wait)
         time.sleep(wait)
         log.debug("Metron GET #%d %s retry after 429", req_id, short)
-        r = _session.get(url, params=params or None, timeout=15)
+        r = _session.get(url, params=params or None, timeout=15, proxies=_PROXIES)
 
     if r.status_code != 304:
         r.raise_for_status()

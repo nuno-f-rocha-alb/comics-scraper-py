@@ -11,6 +11,9 @@ services:
       - METRON_USER=your_metron_username
       - METRON_PASS=your_metron_password
       - COMICVINE_API_KEY=your_comicvine_api_key
+      # Optional — send Metron API calls (only those) through a proxy, for when
+      # metron.cloud blocks the server's IP. Empty = direct.
+      - METRON_PROXY_URL=${METRON_PROXY_URL:-}
       - SCHEDULE_INTERVAL_HOURS=24
       - LOG_LEVEL=INFO   # DEBUG to trace every Metron API request
       # Nightly Metron cache refresh (keeps series pages cache-only). 5-field cron.
