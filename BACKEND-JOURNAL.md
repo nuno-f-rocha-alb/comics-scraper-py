@@ -731,3 +731,9 @@ Gate: 280 pytest (+6: title year, release year, other volume only → unmatched,
 list came back *unmatched* (also: en dash in Metron names → `fold_search_term` before searching; a title year +-1 of the Metron year is accepted, exact preferred) (the old "first search result" fallback had hidden it). `komga_client._key` now compares names
 case/punctuation-insensitively (alphanumerics only, `(YYYY)` stripped) and the search tries the folder-style name first, then the raw one.
 Gate: 281 pytest (+1: sanitized folder title).
+
+## §38 — Komga push: '&' vs 'and' in series names
+
+'Captain America and the Mighty Avengers' (Metron) is 'Captain America & the Mighty Avengers' in Komga. `komga_client._key` treats `&` as
+'and', and the search also tries the other spelling ('and' ↔ '&'), since Komga's search is text-based.
+Gate: pytest (+1: ampersand title).

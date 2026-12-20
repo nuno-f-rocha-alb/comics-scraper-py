@@ -42,7 +42,7 @@ def _year_of(value) -> int | None:
 def _key(name: str) -> str:
     """Comparison key: the library folder (= Komga title) is sanitize_filename()'d, so 'Loki: Agent of Asgard' is
     'Loki - Agent of Asgard (2015)' in Komga. Case, punctuation and the '(YYYY)' suffix must not matter."""
-    return re.sub(r"[\W_]+", "", strip_year_suffix(name).lower())
+    return re.sub(r"[\W_]+", "", strip_year_suffix(name).lower().replace("&", " and "))
 
 
 def _pick_series(matches: list[dict], series_name: str, year) -> dict | None:
@@ -77,7 +77,10 @@ def _book_ids_for_series(s: requests.Session, series_name: str, year=None) -> di
     base = strip_year_suffix(series_name)
     chosen = None
     # Folder-style name first (that is what Komga titles are), then the raw Metron name.
-    for term in dict.fromkeys([sanitize_filename(fold_search_term(base)), fold_search_term(base), base]):
+    names = [sanitize_filename(fold_search_term(base)), fold_search_term(base), base]
+    # 'and' vs '&': Komga's search is text-based, so try the other spelling too.
+    names += [re.sub(r"\s+and\s+", " & ", n, flags=re.I) for n in names] + [n.replace("&", "and") for n in names]
+    for term in dict.fromkeys(names):
         r = s.get(f"{KOMGA_URL}/api/v1/series", params={"search": term, "size": 50}, timeout=_TIMEOUT)
         r.raise_for_status()
         chosen = _pick_series(r.json().get("content", []), series_name, year)
