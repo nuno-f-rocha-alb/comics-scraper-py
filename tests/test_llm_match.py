@@ -45,8 +45,8 @@ def test_disabled_without_key_makes_no_call(monkeypatch):
     assert calls == []
 
 
-def test_picks_index_even_with_surrounding_text(monkeypatch):
-    _post_returning(monkeypatch, 'Sure!\n{"match": 1}\n')
+def test_picks_index(monkeypatch):
+    _post_returning(monkeypatch, '{"match": 1}')
     assert llm_match.pick_matching_post("X", ["a", "b"]) == 1
 
 
@@ -56,7 +56,7 @@ def test_null_means_no_match(monkeypatch):
 
 
 @pytest.mark.parametrize("text", [
-    "no json here", '{"match": 5}', '{"match": -1}', '{"match": true}',
+    "no json here", 'Sure!\n{"match": 1}', '{"match": 5}', '{"match": -1}', '{"match": true}',
     '{"match": "0"}', '{"other": 0}', "{",
 ])
 def test_garbage_or_out_of_range_is_none(monkeypatch, text):
@@ -97,7 +97,9 @@ def test_request_shape(monkeypatch):
     assert kw["headers"]["x-api-key"] == "test-key"
     assert kw["json"]["model"] == "claude-haiku-5-5"
     assert kw["json"]["thinking"] == {"type": "disabled"}
-    assert kw["json"]["output_config"] == {"effort": "low"}
+    assert kw["json"]["output_config"] == {"effort": "low", "format": {"type": "json_schema", "schema": llm_match._SCHEMA}}
+    assert llm_match._SCHEMA["required"] == ["match"] and llm_match._SCHEMA["additionalProperties"] is False
+    assert "JSON" not in kw["json"]["messages"][0]["content"]  # shape comes from the schema, not the prompt
     assert "My Series" in kw["json"]["messages"][0]["content"]
 
 

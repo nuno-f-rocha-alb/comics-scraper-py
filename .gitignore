@@ -191,6 +191,7 @@ graphify-out/
 .graphify_*
 coderabbit-gate.txt
 .claude/skills/
+.claude/settings.local.json
 frontend/mock_api.py
 
 # The Python-template lib/ and [Ll]ib rules above are unanchored and wrongly

@@ -235,7 +235,7 @@ per CLAUDE.md's documented intent; `downloader/test_issue_format.py` duplicates 
 of importing it.
 
 **Next:** nothing queued. (The §5 "Next: download-staging" is done — shipped in
-`util.staging_dir()`/`install_to_library()` + `web/worker.py`, see CLAUDE.md §6. Small deferred
+`util.staging_dir()`/`install_to_library()` + `web/worker.py`, see docs/decisions.md ("Download staging", formerly CLAUDE.md §6). Small deferred
 backlog remains: `_wrapped_metron_nightly` `only_active` thread-through, `downloader/test_issue_format.py`
 importing prod `format_issue`.)
 
@@ -252,7 +252,7 @@ that already protects `Series.total_issues`).
 `[]`, asserts rows survive), CodeRabbit clean (0 findings).
 
 **Next:** nothing queued. (The §5 "Next: download-staging" is done — shipped in
-`util.staging_dir()`/`install_to_library()` + `web/worker.py`, see CLAUDE.md §6. Small deferred
+`util.staging_dir()`/`install_to_library()` + `web/worker.py`, see docs/decisions.md ("Download staging", formerly CLAUDE.md §6). Small deferred
 backlog remains: `_wrapped_metron_nightly` `only_active` thread-through, `downloader/test_issue_format.py`
 importing prod `format_issue`.)
 

@@ -1,3 +1,4 @@
+Iteration n/a (pre-contract) · PASS · gaps open: 1 deferred (see body)
 # review: rss-monitoring
 
 ## Spec requirements
