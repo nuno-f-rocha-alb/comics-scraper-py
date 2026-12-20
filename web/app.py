@@ -2794,7 +2794,15 @@ def _push_reading_list_komga(rl: ReadingList, db: Session) -> dict:
         .order_by(ReadingListItem.order)
         .all()
     )
-    entries = [(it.series_name or "", it.number or "") for it in items]
+    # Komga titles come from the local folder ('<name> (<year>)'), so a linked series' own name + year pick the
+    # right volume ('Spider-Verse' 2015 vs 2019); Metron's name/year are the fallback for unlinked items.
+    local = {s.id: s for s in db.query(Series).filter(
+        Series.id.in_({it.series_id for it in items if it.series_id}))}
+    entries = []
+    for it in items:
+        ls = local.get(it.series_id)
+        entries.append(((ls.series_name if ls else it.series_name) or "", it.number or "",
+                        (ls.year if ls else None) or it.series_year))
     return komga_client.push_reading_list(rl.name, "Imported from Metron reading list", entries)
 
 

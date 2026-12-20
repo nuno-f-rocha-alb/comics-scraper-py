@@ -320,6 +320,80 @@ def test_komga_push_builds_ordered_payload(monkeypatch):
     assert fake.posted["ordered"] is True
 
 
+class _VolumesSession:
+    """Komga with two 'Spider-Verse' volumes; the 2019 one is listed first (the old code picked it)."""
+    def __init__(self, series):
+        self.headers, self.posted, self.series = {}, None, series
+    def get(self, url, params=None, timeout=None):
+        if "/series/" in url and "/books" in url:
+            sid = url.split("/series/")[1].split("/")[0]
+            return _FakeResp({"content": [{"id": f"bk-{sid}", "metadata": {"number": "1"}}]})
+        if url.endswith("/series"):
+            return _FakeResp({"content": self.series})
+        return _FakeResp({"content": []})
+    def post(self, url, json=None, timeout=None):
+        self.posted = json
+        return _FakeResp({"id": "rl-new"})
+
+
+def _push(monkeypatch, series, entries):
+    from web import komga_client
+    monkeypatch.setattr(komga_client, "KOMGA_URL", "http://komga:25600")
+    monkeypatch.setattr(komga_client, "KOMGA_API_KEY", "key")
+    fake = _VolumesSession(series)
+    monkeypatch.setattr(komga_client, "_session", lambda: fake)
+    return komga_client.push_reading_list("L", "s", entries), fake
+
+
+def test_komga_push_picks_volume_by_title_year(monkeypatch):
+    series = [{"id": "s2019", "metadata": {"title": "Spider-Verse (2019)"}},
+              {"id": "s2015", "metadata": {"title": "Spider-Verse (2015)"}}]
+    res, fake = _push(monkeypatch, series, [("Spider-Verse", "1", 2015)])
+    assert fake.posted["bookIds"] == ["bk-s2015"] and res["unmatched"] == []
+
+
+def test_komga_push_picks_volume_by_release_year_when_title_has_none(monkeypatch):
+    series = [{"id": "s2019", "metadata": {"title": "Spider-Verse"}, "booksMetadata": {"releaseDate": "2019-12-01"}},
+              {"id": "s2015", "metadata": {"title": "Spider-Verse"}, "booksMetadata": {"releaseDate": "2015-03-04"}}]
+    res, fake = _push(monkeypatch, series, [("Spider-Verse", "1", 2015)])
+    assert fake.posted["bookIds"] == ["bk-s2015"]
+
+
+def test_komga_push_never_takes_another_volume(monkeypatch):
+    """Only the 2019 volume is in Komga: the 2015 item stays unmatched instead of getting the wrong book."""
+    series = [{"id": "s2019", "metadata": {"title": "Spider-Verse (2019)"}}]
+    res, fake = _push(monkeypatch, series, [("Spider-Verse", "1", 2015)])
+    assert res["unmatched"] == ["Spider-Verse #1"] and fake.posted["bookIds"] == []
+
+
+def test_komga_push_ignores_other_series_with_name_inside(monkeypatch):
+    series = [{"id": "other", "metadata": {"title": "Spider-Verse Unlimited (2015)"}}]
+    res, _ = _push(monkeypatch, series, [("Spider-Verse", "1", 2015)])
+    assert res["unmatched"] == ["Spider-Verse #1"]
+
+
+def test_komga_push_without_year_keeps_first_result(monkeypatch):
+    series = [{"id": "s2019", "metadata": {"title": "Spider-Verse (2019)"}}]
+    _, fake = _push(monkeypatch, series, [("Spider-Verse", "1")])
+    assert fake.posted["bookIds"] == ["bk-s2019"]
+
+
+def test_push_reading_list_komga_sends_local_series_year(client, db, monkeypatch):
+    import web.app as appmod
+    from web import komga_client
+    s = Series(publisher="Marvel", series_name="Spider-Verse (Local)", year=2015)
+    db.add(s); db.flush()
+    rl = ReadingList(metron_id=9, name="SV", num_items=1)
+    db.add(rl); db.flush()
+    db.add(ReadingListItem(reading_list_id=rl.id, order=0, metron_issue_id=1, series_name="Spider-Verse",
+                           series_year=2019, number="1", series_id=s.id))
+    db.commit()
+    got = {}
+    monkeypatch.setattr(komga_client, "push_reading_list", lambda n, sm, e: got.setdefault("e", e) or {})
+    appmod._push_reading_list_komga(rl, db)
+    assert got["e"] == [("Spider-Verse (Local)", "1", 2015)]  # local folder name+year beat Metron's
+
+
 # ── rate limit: add must not leave items permanently untracked ────────────────
 def test_rate_limited_add_links_in_background_and_monitors_only_list_issues(client, db, monkeypatch, patch_metron):
     """Regression: a Metron rate limit mid-add left every unresolved series

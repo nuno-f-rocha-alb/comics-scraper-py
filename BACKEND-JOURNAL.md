@@ -712,3 +712,14 @@ tests) and honours cancellation. A truly missing issue now costs about one reque
 Query order is now (1) `Name YYYY` (series start year; getcomics ranks that volume first → usually page 1; max 3 pages), (2) `Name #N`,
 (3) `Name`; the year query is skipped when the series has no year.
 Gate: 274 pytest (+4: year-first query; page 2 finds the older volume; repeated page stops the walk; walks past page 5 and ends at pre-series pages); /code-review high: 1 important fixed, 1 nit.
+
+## §36 — Komga push picks the volume by name + year (Spider-Verse 2015 → 2019 books)
+
+The push sent only `(name, number)`, searched Komga for the name and took the first exact-title hit, so with two "Spider-Verse"
+volumes in Komga the 2015 list item got the 2019 book (and the nightly re-push `PATCH`ed the list back every night).
+`_push_reading_list_komga` now sends `(name, number, year)` using the linked local series' name + year (Komga titles come from
+the folder `<name> (<year>)`), falling back to the item's Metron name/year. `komga_client._pick_series`: with a known year, a title
+`(YYYY)` suffix must equal it, else a year-less title needs `booksMetadata.releaseDate` within ±1 (or be the lone candidate with no
+date); otherwise the item stays *unmatched* instead of getting another volume's book. No year → old behaviour. Search size 5 → 50.
+The exported CBL (Series+Number only) still can't tell volumes apart — prefer the direct push.
+Gate: 280 pytest (+6: title year, release year, other volume only → unmatched, name-inside-name ignored, no-year legacy, local name+year sent); /code-review high: 2 nits/pre-existing noted.
