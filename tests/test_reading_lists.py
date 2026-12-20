@@ -392,6 +392,15 @@ def test_komga_push_two_years_off_is_another_volume(monkeypatch):
     assert res["unmatched"] == ["Spider-Verse #1"]
 
 
+def test_komga_push_ampersand_title(monkeypatch):
+    """Metron says 'and', the Komga folder says '&' (search is text-based, so the '&' spelling must be tried)."""
+    series = [{"id": "cap", "metadata": {"title": "Captain America & the Mighty Avengers (2014)"}}]
+    _, fake = _push(monkeypatch, series, [("Captain America and the Mighty Avengers", "9", 2014)])
+    assert fake.posted["bookIds"] == []  # number 9 absent in the fake (only #1) - series itself was found
+    res, fake = _push(monkeypatch, series, [("Captain America and the Mighty Avengers", "1", 2014)])
+    assert fake.posted["bookIds"] == ["bk-cap"] and res["unmatched"] == []
+
+
 def test_komga_push_without_year_keeps_first_result(monkeypatch):
     series = [{"id": "s2019", "metadata": {"title": "Spider-Verse (2019)"}}]
     _, fake = _push(monkeypatch, series, [("Spider-Verse", "1")])
