@@ -105,6 +105,8 @@ needs (filtered by `issue_type`: Core/Tie-In/Prologue/Epilogue), exports a **CBL
 - Frontend: `ReadingLists.tsx` (search + add sheet) + `ReadingListDetail.tsx`.
 - **Komga config is env-only** (`config.py` → `KOMGA_URL`, `KOMGA_API_KEY`; in `docker-compose.yml`).
   Unset → push route returns 400 and the UI hides the button. CBL export needs no config.
+- **Komga push matches series by name + year** (`komga_client._pick_series`): linked local series name+year (fallback Metron);
+  title `(YYYY)` or release year ±1 must agree, else the item is *unmatched* (never another volume's book). CBL export can't.
 - **Nightly Komga re-push** (`scheduler._wrapped_komga_nightly`, `KOMGA_NIGHTLY_CRON` default `30 3 * * *`)
   create-or-updates every reading list on Komga so issues added since are picked up; no-op when unconfigured.
   Shares `web/app.py:_push_reading_list_komga` with the manual push route.
