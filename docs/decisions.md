@@ -6,6 +6,9 @@
 - `normalize_title()` lowercases before prefix stripping — fixes site title-case changes breaking matches
 - `_resolve_url()` in `get_comic_download_url.py` skips HTTP check for `.cbz/.cbr` URLs (avoids timing out on large file downloads)
 - Search cache (`/app/cache/search_cache.json`) stores `seen_urls` (ALL URLs encountered, not just filtered ones) so broad searches like "The Darkness" (97 pages) stop early on re-runs
+- The scheduled search (`comic_search/search_comics._fetch_results`) retries a getcomics page that has neither posts nor
+  "No Results Found" (429 / challenge / outage; 2 retries, 5/10 s, 30 s on 429), logs `HTTP <status>, <n> bytes` as a WARNING and keeps
+  ≥1 s between requests across series — such a page used to read as "no results" ("No comics found for series" with the posts online)
 - 2s delay + 30s backoff on 429 in `get_comic_download_url.py` to avoid rate limiting
 - Metron is primary metadata source; ComicVine is automatic fallback — both return the same normalised dict
 - **Cache-first Metron:** passive page-opens never block on Metron. `api_series_issues` reads the issue cache
