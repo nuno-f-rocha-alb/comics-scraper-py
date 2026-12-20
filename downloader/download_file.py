@@ -3,7 +3,7 @@ import time
 from urllib.parse import urlparse
 import requests
 from tqdm_loggable.auto import tqdm
-from util import sanitize_filename
+from util import series_file_name
 from downloader import cf_solver
 
 
@@ -65,7 +65,7 @@ def download_file(url, save_dir, series_name, issue_number, volume_year,
 
         total_size = int(response.headers.get('Content-Length', 0))
 
-        safe_name = sanitize_filename(series_name)
+        safe_name = series_file_name(series_name)
         save_path = os.path.join(save_dir, f"{safe_name} #{issue_number} ({volume_year}){file_extension}")
         part_path = save_path + ".part"
 

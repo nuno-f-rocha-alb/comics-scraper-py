@@ -69,6 +69,11 @@ SQLite DB at `/app/cache/comics.db`, managed by SQLAlchemy (`web/models.py`).
   orphans on start. **Ops:** Komga ignores dotfolders, but verify `comics/.downloads` is excluded from the
   Komga library; if not, exclude it in Komga's library settings.
 
+- **Series folder/file names** = `util.series_folder_name(name, year)` / `series_file_name(name)`: sanitized name **without a trailing
+  `(YYYY)`**, year added once (`Name (2026)/Name #001 (2026).cbz`). Publisher folder = `util.publisher_folder()` (`PUBLISHER_ALIASES`,
+  default `DC Comics=DC,DC Studios=DC`; `Series.publisher` stays the Metron one). Old-style folders/files are renamed at startup
+  (`_migrate_series_folders`) and by `create_series_directory`.
+
 ## Web interface
 FastAPI JSON API (`/api/*` + `/health`, all in `web/app.py`) + the React SPA (served at `/`, see below).
 Schema changes go through `migrate_columns()` in `database.py` (ALTER TABLE — safe for existing DBs).

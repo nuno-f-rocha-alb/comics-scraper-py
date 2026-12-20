@@ -37,6 +37,7 @@ async def lifespan(app: FastAPI):
     init_db()
     from web import worker
     worker.start()
+    _migrate_series_folders()
     _resume_reading_list_links()
     yield
 
@@ -50,8 +51,24 @@ def get_db():
 
 
 def _series_dir(s: Series) -> str:
-    from util import sanitize_filename
-    return os.path.join(COMICS_BASE_DIR, sanitize_filename(s.publisher), f"{sanitize_filename(s.series_name)} ({s.year})")
+    from util import publisher_folder, series_folder_name
+    return os.path.join(COMICS_BASE_DIR, publisher_folder(s.publisher), series_folder_name(s.series_name, s.year))
+
+
+def _migrate_series_folders() -> None:
+    """One-off on startup: folders made under an older rule ('<name> (YYYY) (YYYY)', or under 'DC Studios' instead of the
+    aliased 'DC' publisher folder) -> their current path (see util.rename_legacy_series_folder).
+    Without it those series would look empty and get re-downloaded. Idempotent; failures are logged, never raised."""
+    from util import rename_legacy_series_files, rename_legacy_series_folder
+    with SessionLocal() as db:
+        for s in db.query(Series).all():
+            try:
+                msgs = [rename_legacy_series_folder(s.publisher, s.series_name, s.year)]
+                msgs += rename_legacy_series_files(_series_dir(s), s.series_name)
+            except OSError as exc:
+                msgs = [f"Could not rename folder/files of '{s.series_name}': {exc}"]
+            for msg in filter(None, msgs):
+                logging.warning(msg)
 
 
 def _count_local_issues(s: Series) -> int:
