@@ -1,3 +1,4 @@
+Iteration n/a (pre-contract) · PASS (pending CodeRabbit clean) · gaps open: see body
 # Review — app-findings-fix
 
 ## Requirements

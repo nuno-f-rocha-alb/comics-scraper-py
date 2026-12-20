@@ -24,8 +24,7 @@ services:
       - PUID=1000
       - PGID=1000
       - TZ=Etc/UTC
-      - METRON_USER=your_metron_username
-      - METRON_PASS=your_metron_password
+      - METRON_API_TOKEN=your_metron_api_token
       - COMICVINE_API_KEY=your_comicvine_api_key   # optional
       - SCHEDULE_INTERVAL_HOURS=24
     ports:
@@ -47,8 +46,8 @@ Open **http://localhost:8000** and add your first series.
 
 | Variable | Default | Description |
 |---|---|---|
-| `METRON_USER` | — | [metron.cloud](https://metron.cloud) username (free account) |
-| `METRON_PASS` | — | metron.cloud password |
+| `METRON_API_TOKEN` | — | API token from your [metron.cloud](https://metron.cloud) account (free account) |
+| `METRON_PROXY_URL` | — | Optional HTTP proxy for Metron only (when metron.cloud blocks your IP) |
 | `COMICVINE_API_KEY` | — | ComicVine API key — only needed when a series isn't on Metron |
 | `SCHEDULE_INTERVAL_HOURS` | `24` | How often the scraper runs |
 | `PUID` / `PGID` | `1000` | UID/GID for file ownership inside the container |

@@ -1,3 +1,4 @@
+Iteration n/a (pre-contract) · HOLD (CodeRabbit gate) · gaps open: see body
 # review: metron-async-refresh
 
 ## Spec requirements
