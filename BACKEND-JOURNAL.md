@@ -752,3 +752,14 @@ publisher to its library folder via `util.publisher_folder`; `Series.publisher` 
 are moved into 'DC' by the same startup migration. Ops: Komga sees renamed folders as new series (rescan; read progress of those series is lost).
 Gate: 295 pytest (+11: folder/file name builders, migration of folders/files/annuals, never merges, publisher alias + migration, old folder moved before create).
 
+
+## §40 — Scheduled search: a blocked/empty getcomics page is no longer read as "no results"
+
+"No comics found for series: Midnight Fantastic Four (2026)" kept appearing (0.16 s, no `Page 1 …` line) although the posts exist and a
+plain request returns them. The same runs show other series (Midnight Spider-Man/X-Men) with no `Page 1` line either, only
+served from the search cache — i.e. the server's search requests often get a page without posts. `search_comics` treated any such page
+(429, Cloudflare challenge, outage) as "No Results Found". `_fetch_results` now retries a page that has neither posts nor
+"No Results Found" (2 extra attempts, 5/10 s back-off, 30 s on 429), logs `HTTP <status>, <n> bytes` as a WARNING, and keeps ≥1 s between
+requests across series (the first request of a series used to fire without any delay). Still empty after the retries → logged WARNING,
+cache untouched. The cause of the empty pages is not confirmed — read the new WARNING after the deploy.
+Gate: 297 pytest (+3: 429 retried then found, persistently blocked logged, "No Results Found" not retried).
