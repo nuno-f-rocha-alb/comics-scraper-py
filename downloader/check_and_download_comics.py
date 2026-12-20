@@ -8,7 +8,7 @@ from downloader.download_file import download_file
 from downloader.get_comic_download_url import get_comic_download_url
 from downloader.process_downloaded_comic import process_downloaded_comic
 from util import (
-    normalize_title, norm_issue_number, strip_year_suffix, extract_year_from_comic_title, sanitize_filename,
+    normalize_title, norm_issue_number, strip_year_suffix, extract_year_from_comic_title, sanitize_filename, series_file_name,
     install_to_library, staging_dir,
 )
 
@@ -89,6 +89,8 @@ def _issue_file_exists(files, normalized_name, formatted_issue_number):
     tail = re.compile(fr"#{re.escape(formatted_issue_number)}\s*.*\.(cbr|cbz)$", re.IGNORECASE)
     for f in files:
         head, sep, rest = f.partition("#")
+        # '(YYYY)' tokens are ignored: 'Name (2026) #1' (older files) and 'Name #1' are the same series.
+        head = re.sub(r"\s*\(\d{4}\)", "", head)
         if sep and normalize_title(head.strip()) == normalized_name and tail.match(sep + rest):
             return True
     return False
@@ -235,7 +237,7 @@ def check_and_download_comics(
                 os.chown(annuals_dir, PUID, PGID)
                 existing_annual_files = {f for f in os.listdir(annuals_dir)}
 
-            annual_series_name = sanitize_filename(entry[1]) + " Annual"
+            annual_series_name = series_file_name(entry[1]) + " Annual"
             annual_entry = (entry[0], annual_series_name, entry[2], annual_volume_id)
             comic_file_regex = re.compile(
                 fr"^{re.escape(annual_series_name)}\s*#{formatted_issue_number}\s*.*\.(cbr|cbz)$",
@@ -269,7 +271,7 @@ def check_and_download_comics(
 
         else:
             comic_file_regex = re.compile(
-                fr"^{re.escape(sanitize_filename(entry[1]))}\s*#{formatted_issue_number}\s*.*\.(cbr|cbz)$",
+                fr"^{re.escape(series_file_name(entry[1]))}\s*#{formatted_issue_number}\s*.*\.(cbr|cbz)$",
                 re.IGNORECASE
             )
 

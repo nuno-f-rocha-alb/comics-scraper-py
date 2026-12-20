@@ -81,6 +81,10 @@ METRON_PROXY_URL = os.getenv("METRON_PROXY_URL", "")
 KOMGA_URL = os.getenv("KOMGA_URL", "").rstrip("/")
 KOMGA_API_KEY = os.getenv("KOMGA_API_KEY", "")
 
+# Library folder per publisher: "Metron name=folder" pairs, comma separated, case-insensitive. A series keeps
+# its Metron publisher; only the folder under COMICS_BASE_DIR changes (so DC series land in an existing "DC").
+PUBLISHER_ALIASES = os.getenv("PUBLISHER_ALIASES", "DC Comics=DC,DC Studios=DC")
+
 # Claude Haiku series-name fallback for manual downloads (optional). Unset key →
 # disabled, behaviour unchanged. Only consulted when the deterministic title match
 # found nothing (comic_search/llm_match.py).

@@ -737,3 +737,18 @@ Gate: 281 pytest (+1: sanitized folder title).
 'Captain America and the Mighty Avengers' (Metron) is 'Captain America & the Mighty Avengers' in Komga. `komga_client._key` treats `&` as
 'and', and the search also tries the other spelling ('and' ↔ '&'), since Komga's search is text-based.
 Gate: pytest (+1: ampersand title).
+
+## §39 — Series folders/files without the duplicate year + publisher folder alias
+
+A series named 'Midnight Fantastic Four (2026)' (year 2026) got the folder 'Midnight Fantastic Four (2026) (2026)' and files
+'Midnight Fantastic Four (2026) #001 (2026).cbz'. `util.series_folder_name()` / `series_file_name()` strip the trailing `(YYYY)` of the series
+name and add the year once; `create_series_directory`, `_series_dir`, `retag_comics` (`expected_filename`), `download_file` and the
+scraper's file regexes use them. Existing folders and files are renamed once at startup (`_migrate_series_folders` →
+`rename_legacy_series_folder` / `rename_legacy_series_files`, WARNING `Renamed …`); never merges (both exist → logged, untouched).
+`create_series_directory` also moves an old-style folder first (the scraper fires before the migration would run), and
+`_issue_file_exists` ignores `(YYYY)` tokens, so old and new file names both count as present (no re-downloads).
+**Publisher alias:** `PUBLISHER_ALIASES` (env, default `DC Comics=DC,DC Studios=DC`; case-insensitive `Metron name=folder` pairs) maps the
+publisher to its library folder via `util.publisher_folder`; `Series.publisher` is unchanged. Series already filed under 'DC Studios'
+are moved into 'DC' by the same startup migration. Ops: Komga sees renamed folders as new series (rescan; read progress of those series is lost).
+Gate: 295 pytest (+11: folder/file name builders, migration of folders/files/annuals, never merges, publisher alias + migration, old folder moved before create).
+

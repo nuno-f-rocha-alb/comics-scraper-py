@@ -48,13 +48,13 @@ def _issue_number(filename: str) -> str | None:
 
 
 def expected_filename(entry: tuple, issue_number: str, ext: str) -> str:
-    from util import sanitize_filename
+    from util import series_file_name
     if "." in issue_number:  # decimal issue e.g. 1.5 -> 001.5 (matches downloader naming)
         int_part, frac = issue_number.split(".", 1)
         formatted = f"{int(int_part):03d}.{frac}"
     else:
         formatted = f"{int(issue_number):03d}"
-    return f"{sanitize_filename(entry[1])} #{formatted} ({entry[2]}){ext}"
+    return f"{series_file_name(entry[1])} #{formatted} ({entry[2]}){ext}"
 
 
 def retag_directory(entry: tuple, directory: str, force: bool = False, dry_run: bool = False) -> tuple[int, int]:
@@ -95,8 +95,8 @@ def retag_directory(entry: tuple, directory: str, force: bool = False, dry_run: 
 
 def retag_series(entry: tuple, force: bool = False, dry_run: bool = False):
     """Tag all CBZ files for a series entry (main issues + annuals if configured)."""
-    from util import sanitize_filename
-    series_dir = os.path.join(COMICS_BASE_DIR, sanitize_filename(entry[0]), f"{sanitize_filename(entry[1])} ({entry[2]})")
+    from util import publisher_folder, series_folder_name
+    series_dir = os.path.join(COMICS_BASE_DIR, publisher_folder(entry[0]), series_folder_name(entry[1], entry[2]))
 
     if not os.path.exists(series_dir):
         logging.info(f"Not found locally, skipping: {series_dir}")

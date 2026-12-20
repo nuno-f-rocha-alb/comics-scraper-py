@@ -186,15 +186,89 @@ def extract_year_from_comic_title(title):
     return year_match.group(1) if year_match else None # Return the year if found
 
 
+def publisher_folder(publisher) -> str:
+    """Library folder of a publisher: PUBLISHER_ALIASES ('DC Comics=DC,DC Studios=DC') or the sanitized name."""
+    wanted = (publisher or "").strip().lower()
+    for pair in (PUBLISHER_ALIASES or "").split(","):
+        alias, sep, folder = pair.partition("=")
+        if sep and alias.strip().lower() == wanted and folder.strip():
+            return sanitize_filename(folder.strip())
+    return sanitize_filename(publisher)
+
+
+def series_folder_name(series_name, year) -> str:
+    """'<name> (<year>)'. A series named 'Midnight Spider-Man (2026)' (suffix kept to tell volumes apart) must
+    not become 'Midnight Spider-Man (2026) (2026)': the year is added once."""
+    return f"{sanitize_filename(strip_year_suffix(series_name))} ({year})"
+
+
+def series_file_name(series_name) -> str:
+    """Series part of a comic's file name: 'Name #001 (2026).cbz'. Same rule as the folder: the disambiguating
+    '(YYYY)' suffix of the series name is not repeated ('Name (2026) #001 (2026)' was redundant)."""
+    return sanitize_filename(strip_year_suffix(series_name))
+
+
+def rename_legacy_series_files(folder, series_name) -> list[str]:
+    """'Name (2026) #001 (2026).cbz' -> 'Name #001 (2026).cbz' (also '... Annual #N' inside Annuals/).
+    Skips a file whose new name already exists. Returns log lines."""
+    old_base, new_base = sanitize_filename(series_name), series_file_name(series_name)
+    if old_base == new_base or not os.path.isdir(folder):
+        return []
+    out = []
+    for sub_dir in (folder, os.path.join(folder, "Annuals")):
+        if not os.path.isdir(sub_dir):
+            continue
+        for f in sorted(os.listdir(sub_dir)):
+            for tail in (" #", " Annual #"):
+                if f.startswith(old_base + tail):
+                    new = new_base + f[len(old_base):]
+                    dst = os.path.join(sub_dir, new)
+                    if os.path.exists(dst):
+                        out.append(f"File not renamed, '{new}' already exists in {sub_dir}")
+                    else:
+                        os.rename(os.path.join(sub_dir, f), dst)
+                        out.append(f"Renamed file '{f}' -> '{new}'")
+                    break
+    return out
+
+
+def series_path(publisher, series_name, year) -> str:
+    return os.path.join(COMICS_BASE_DIR, publisher_folder(publisher), series_folder_name(series_name, year))
+
+
+def rename_legacy_series_folder(publisher, series_name, year) -> str | None:
+    """Move a series folder made under an older naming rule ('<name> (YYYY) (YYYY)', or under the publisher's
+    un-aliased folder such as 'DC Studios') to its current path. Returns a log line, or None when there is nothing
+    to do. Never merges: if the current folder exists, or several old ones do, it only reports."""
+    new = series_path(publisher, series_name, year)
+    pub_dirs = {sanitize_filename(publisher), publisher_folder(publisher)}
+    names = {f"{sanitize_filename(series_name)} ({year})", series_folder_name(series_name, year)}
+    old = [p for p in (os.path.join(COMICS_BASE_DIR, d, n) for d in pub_dirs for n in names)
+           if p != new and os.path.isdir(p)]
+    if not old:
+        return None
+    if os.path.exists(new) or len(old) > 1:
+        return f"Series folder not moved to '{new}' (already exists / several candidates: {old})"
+    os.makedirs(os.path.dirname(new), exist_ok=True)
+    os.rename(old[0], new)
+    return f"Renamed series folder '{old[0]}' -> '{new}'"
+
+
 def create_series_directory(entry):
     """Creates a directory path based on publisher, series title, and year."""
-    publisher_dir = str(os.path.join(COMICS_BASE_DIR, sanitize_filename(entry[0])))
-    series_dir = os.path.join(publisher_dir, f"{sanitize_filename(entry[1])} ({entry[2]})")
+    publisher_dir = str(os.path.join(COMICS_BASE_DIR, publisher_folder(entry[0])))
+    series_dir = os.path.join(publisher_dir, series_folder_name(entry[1], entry[2]))
     # sanitize_filename leaves dots alone, so a publisher of ".." would climb out
     # of the library. Lexical check (not realpath: library folders may be symlinks).
     base = os.path.normpath(COMICS_BASE_DIR)
     if os.path.commonpath([base, os.path.normpath(series_dir)]) != base:
         raise ValueError(f"Series folder escapes the library: {series_dir!r}")
+    # The startup migration may not have run yet (the scraper fires at once): move an old-style folder first,
+    # or an empty new one would be created beside it and the series would look empty.
+    if not os.path.exists(series_dir):
+        msg = rename_legacy_series_folder(entry[0], entry[1], entry[2])
+        if msg:
+            logging.warning(msg)
     is_new = not os.path.exists(series_dir)
     os.makedirs(series_dir, exist_ok=True)
 
