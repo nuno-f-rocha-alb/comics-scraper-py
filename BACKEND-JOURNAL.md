@@ -723,3 +723,11 @@ the folder `<name> (<year>)`), falling back to the item's Metron name/year. `kom
 date); otherwise the item stays *unmatched* instead of getting another volume's book. No year → old behaviour. Search size 5 → 50.
 The exported CBL (Series+Number only) still can't tell volumes apart — prefer the direct push.
 Gate: 280 pytest (+6: title year, release year, other volume only → unmatched, name-inside-name ignored, no-year legacy, local name+year sent); /code-review high: 2 nits/pre-existing noted.
+
+## §37 — Komga push: fix regression of §36 (titles with ':' '/' '?' lost their books)
+
+§36 compared the Komga title with the raw Metron name, but library folders (= Komga titles) go through `sanitize_filename`
+(`:`/`/` → ` - `), so 'Loki: Agent of Asgard' is 'Loki - Agent of Asgard (2015)' in Komga and ~30 items of the Secret Wars
+list came back *unmatched* (also: en dash in Metron names → `fold_search_term` before searching; a title year +-1 of the Metron year is accepted, exact preferred) (the old "first search result" fallback had hidden it). `komga_client._key` now compares names
+case/punctuation-insensitively (alphanumerics only, `(YYYY)` stripped) and the search tries the folder-style name first, then the raw one.
+Gate: 281 pytest (+1: sanitized folder title).

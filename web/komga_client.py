@@ -10,7 +10,7 @@ import re
 import requests
 
 from config import KOMGA_URL, KOMGA_API_KEY
-from util import norm_issue_number as _norm_num, strip_year_suffix  # '1' == '001', '1.5' stays distinct
+from util import norm_issue_number as _norm_num, fold_search_term, sanitize_filename, strip_year_suffix  # '1' == '001', '1.5' stays distinct
 
 log = logging.getLogger(__name__)
 _TIMEOUT = 20
@@ -39,19 +39,28 @@ def _year_of(value) -> int | None:
         return None
 
 
+def _key(name: str) -> str:
+    """Comparison key: the library folder (= Komga title) is sanitize_filename()'d, so 'Loki: Agent of Asgard' is
+    'Loki - Agent of Asgard (2015)' in Komga. Case, punctuation and the '(YYYY)' suffix must not matter."""
+    return re.sub(r"[\W_]+", "", strip_year_suffix(name).lower())
+
+
 def _pick_series(matches: list[dict], series_name: str, year) -> dict | None:
     """Choose the Komga series for a (name, year). Several volumes share one name ('Spider-Verse' 2015 vs 2019),
     so with a known year the name alone must never decide: a title '(YYYY)' suffix, else the series' first
     release year (+-1), has to agree. No year known -> old behaviour (exact title, else first result)."""
-    target = strip_year_suffix(series_name).lower()
-    same = [m for m in matches if strip_year_suffix(_title(m)).lower() == target]
+    target = _key(series_name)
+    same = [m for m in matches if _key(_title(m)) == target]
     want = _year_of(year)
     if want is None:
         return same[0] if same else (matches[0] if matches else None)
-    for m in same:  # title carries the year ("Spider-Verse (2015)")
-        suffix = re.search(r"\((\d{4})\)\s*$", _title(m))
-        if suffix and int(suffix.group(1)) == want:
-            return m
+    # Title carries the year ("Spider-Verse (2015)"): exact first, then +-1 (Metron says 2015 for a run whose
+    # first cover date is Dec 2014 and whose folder was created with 2014).
+    for tol in (0, 1):
+        for m in same:
+            suffix = re.search(r"\((\d{4})\)\s*$", _title(m))
+            if suffix and abs(int(suffix.group(1)) - want) <= tol:
+                return m
     bare = [m for m in same if not re.search(r"\(\d{4}\)\s*$", _title(m))]  # year-less titles
     for m in bare:
         got = _year_of((m.get("booksMetadata") or {}).get("releaseDate"))
@@ -65,9 +74,15 @@ def _pick_series(matches: list[dict], series_name: str, year) -> dict | None:
 
 def _book_ids_for_series(s: requests.Session, series_name: str, year=None) -> dict[str, str]:
     """Return {normalised number: book_id} for the Komga series matching name + year."""
-    r = s.get(f"{KOMGA_URL}/api/v1/series", params={"search": strip_year_suffix(series_name), "size": 50}, timeout=_TIMEOUT)
-    r.raise_for_status()
-    chosen = _pick_series(r.json().get("content", []), series_name, year)
+    base = strip_year_suffix(series_name)
+    chosen = None
+    # Folder-style name first (that is what Komga titles are), then the raw Metron name.
+    for term in dict.fromkeys([sanitize_filename(fold_search_term(base)), fold_search_term(base), base]):
+        r = s.get(f"{KOMGA_URL}/api/v1/series", params={"search": term, "size": 50}, timeout=_TIMEOUT)
+        r.raise_for_status()
+        chosen = _pick_series(r.json().get("content", []), series_name, year)
+        if chosen:
+            break
     if not chosen:
         return {}
     sid = chosen["id"]

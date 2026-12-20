@@ -372,6 +372,26 @@ def test_komga_push_ignores_other_series_with_name_inside(monkeypatch):
     assert res["unmatched"] == ["Spider-Verse #1"]
 
 
+def test_komga_push_matches_sanitized_folder_title(monkeypatch):
+    """Library folders turn ':' into ' - ', so Komga knows 'Loki - Agent of Asgard (2015)'."""
+    series = [{"id": "loki", "metadata": {"title": "Loki - Agent of Asgard (2015)"}}]
+    res, fake = _push(monkeypatch, series, [("Loki: Agent of Asgard", "1", 2015)])
+    assert fake.posted["bookIds"] == ["bk-loki"] and res["unmatched"] == []
+
+
+def test_komga_push_en_dash_name_and_one_year_off(monkeypatch):
+    """'Renew Your Vows' (en dash in Metron, hyphen in Komga) and a folder year one off the Metron year."""
+    series = [{"id": "ryv", "metadata": {"title": "Amazing Spider-Man - Renew Your Vows (2016)"}}]
+    res, fake = _push(monkeypatch, series, [("Amazing Spider-Man \u2013 Renew Your Vows", "1", 2015)])
+    assert fake.posted["bookIds"] == ["bk-ryv"]
+
+
+def test_komga_push_two_years_off_is_another_volume(monkeypatch):
+    series = [{"id": "s2019", "metadata": {"title": "Spider-Verse (2017)"}}]
+    res, _ = _push(monkeypatch, series, [("Spider-Verse", "1", 2015)])
+    assert res["unmatched"] == ["Spider-Verse #1"]
+
+
 def test_komga_push_without_year_keeps_first_result(monkeypatch):
     series = [{"id": "s2019", "metadata": {"title": "Spider-Verse (2019)"}}]
     _, fake = _push(monkeypatch, series, [("Spider-Verse", "1")])
