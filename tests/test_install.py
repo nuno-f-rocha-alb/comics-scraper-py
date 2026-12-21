@@ -120,3 +120,23 @@ def test_worker_installs_to_library_not_staging(monkeypatch, tmp_path):
     # nothing left in staging
     staging = os.path.join(str(tmp_path), util.STAGING_SUBDIR)
     assert os.listdir(staging) == []
+
+
+def test_worker_refuses_a_pack_zip_and_leaves_nothing_behind(monkeypatch, tmp_path):
+    """Regression: a getcomics collection (zip of several comics) was installed as 'Issue #1'."""
+    import io, zipfile
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as z:
+        for n in ("pack/Saga 001.cbr", "pack/Saga 002.cbr", "pack/Variants/Saga 001.cbz"):
+            z.writestr(n, b"x")
+    monkeypatch.setattr(util, "COMICS_BASE_DIR", str(tmp_path))
+    monkeypatch.setattr(dl.requests, "get", lambda *a, **k: _FakeResp(buf.getvalue()))
+    monkeypatch.setattr("downloader.get_comic_download_url.get_comic_download_url", lambda url: "http://x/Saga.zip")
+    monkeypatch.setattr(proc, "get_comic_metadata", lambda *a, **k: None)
+
+    with pytest.raises(util.NotASingleIssue):
+        worker._download_issue(_Series(), "1", post_url="https://getcomics.org/p")
+
+    assert not worker._is_transient(util.NotASingleIssue("x"))  # not retried
+    assert os.listdir(os.path.join(str(tmp_path), util.STAGING_SUBDIR)) == []
+    assert not os.path.exists(os.path.join(str(tmp_path), "Image", "Saga (2020)", "Saga #001 (2020).cbz"))
