@@ -105,6 +105,19 @@ def _nested_archive_name(zf):
     return None
 
 
+class NotASingleIssue(Exception):
+    """A download that is a pack of several comics (a collection post), not one issue."""
+
+
+_COLLECTION_RE = re.compile(r"#\d+(?:\.\d+)?\s*[-\u2010-\u2015]\s*\d|\bTPBs?\b|\bOmnibus\b", re.IGNORECASE)
+
+
+def is_collection_post(title) -> bool:
+    """getcomics post titles that bundle several issues or a collected edition: '#1 \u2013 8 (2015)', '#1-10 + TPBs',
+    '(TPB)', 'Omnibus'. Such a post is never 'issue N' of a series, however well its '#N' matches."""
+    return bool(_COLLECTION_RE.search(title or ""))
+
+
 def unwrap_download(path):
     """Normalise a downloaded .zip to a real comic archive and return its new path.
 
@@ -116,6 +129,10 @@ def unwrap_download(path):
         return path
     base = os.path.splitext(path)[0]
     with zipfile.ZipFile(path) as zf:
+        packed = [i.filename for i in zf.infolist()
+                  if not i.is_dir() and i.filename.lower().endswith((".cbr", ".cbz", ".rar", ".zip"))]
+        if len(packed) >= 2:
+            raise NotASingleIssue(f"{os.path.basename(path)} holds {len(packed)} comic files (a collection), not a single issue")
         inner = _nested_archive_name(zf)
         if inner is None:
             os.replace(path, base + ".cbz")

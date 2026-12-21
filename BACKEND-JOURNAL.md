@@ -763,3 +763,15 @@ served from the search cache — i.e. the server's search requests often get a p
 requests across series (the first request of a series used to fire without any delay). Still empty after the retries → logged WARNING,
 cache untouched. The cause of the empty pages is not confirmed — read the new WARNING after the deploy.
 Gate: 297 pytest (+3: 429 retried then found, persistently blocked logged, "No Results Found" not retried).
+
+## §42 — A range/TPB post no longer installs as a single issue ("X-Men '92 #1" was 8 Infinite Comics)
+
+"X-Men '92" (2015) #1 installed a 461 MB zip: 8 Infinite-Comic `.cbr` + 5 variant covers (`X-Men '92 (001-008)(2015) GetComics.INFO/…`), from the
+getcomics post "X-Men ’92 #1 – 8 (2015)" (`/marvel/x-men-92-1-8/`). Root causes: (1) `worker._find_in_page` accepted any `#N … (YYYY)` — the range post
+satisfied "#1" (RSS `_TITLE_RE` and the scraper regex need `#N (YYYY)` exactly, so they ignored it); (2) `unwrap_download` only unwraps a zip with exactly one
+inner archive and otherwise renamed it `.cbz` ("a zip that really holds the pages"). Fix: `util.is_collection_post` (range after `#N`, TPB(s), Omnibus)
+skips those posts in the worker; `unwrap_download` raises `NotASingleIssue` for ≥2 comic archives (job fails with a readable error, not transient, staging wiped).
+Known limits: a digital Infinite-Comic chapter post titled like a print issue (`X-Men ’92 #3 (2015)`) can't be told apart by title; a single issue shipped as
+main file + variant-cover archives is now refused (it used to install a broken nested cbz) — import it by hand. Wrong files already in the library are not
+auto-detected: delete them on the series page and import/redownload.
+Gate: 312 pytest (+14: red repro range-vs-#1, collection table, pack zip refused, worker leaves nothing behind); /code-review high: 1 nit, 1 pre-existing.

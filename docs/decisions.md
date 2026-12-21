@@ -6,6 +6,9 @@
 - `normalize_title()` lowercases before prefix stripping — fixes site title-case changes breaking matches
 - `_resolve_url()` in `get_comic_download_url.py` skips HTTP check for `.cbz/.cbr` URLs (avoids timing out on large file downloads)
 - Search cache (`/app/cache/search_cache.json`) stores `seen_urls` (ALL URLs encountered, not just filtered ones) so broad searches like "The Darkness" (97 pages) stop early on re-runs
+- **Collection posts are never an issue:** `util.is_collection_post()` (`#1 – 8`, `#1-10`, TPB(s), Omnibus) is skipped by the worker's
+  title match (exact + LLM candidates); the scraper/RSS regexes (`#N (YYYY)` only) never accepted them. `util.unwrap_download` raises
+  `NotASingleIssue` for a zip holding ≥2 comic archives (job fails, no retry, nothing installed) instead of renaming it `.cbz`.
 - The scheduled search (`comic_search/search_comics._fetch_results`) retries a getcomics page that has neither posts nor
   "No Results Found" (429 / challenge / outage; 2 retries, 5/10 s, 30 s on 429), logs `HTTP <status>, <n> bytes` as a WARNING and keeps
   ≥1 s between requests across series — such a page used to read as "no results" ("No comics found for series" with the posts online)

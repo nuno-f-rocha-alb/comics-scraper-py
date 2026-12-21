@@ -214,7 +214,7 @@ def _search_for_issue(search_name, normalized_series, issue_number, target_num, 
     from bs4 import BeautifulSoup
     from config import BASE_SEARCH_URL, HEADERS
     from downloader.download_file import DownloadCancelled
-    from util import norm_issue_number, normalize_title
+    from util import is_collection_post, norm_issue_number, normalize_title
 
     # Right issue number + title shape but a series name the deterministic match
     # rejected — the only posts the optional LLM fallback is allowed to consider.
@@ -233,6 +233,8 @@ def _search_for_issue(search_name, normalized_series, issue_number, target_num, 
             num_m = re.search(r"#(\d+(?:\.\d+)?)", title)
             # Decimal-safe both ways: a '#1.5' post must not satisfy a request for #1.
             num_ok = bool(num_m) and norm_issue_number(num_m.group(1)) == target_num
+            if is_collection_post(title):  # '#1 – 8 (2015)', TPB, omnibus: a pack, never issue #1
+                continue
             if base_title != normalized_series:
                 if num_ok and _year_plausible(title, series_year, target_num) and all(h != link["href"] for h, _ in candidates):
                     candidates.append((link["href"], title))
