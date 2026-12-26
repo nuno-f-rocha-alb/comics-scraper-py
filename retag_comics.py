@@ -10,8 +10,11 @@ Usage:
 import argparse
 import os
 import re
+import zipfile
+from concurrent.futures import ThreadPoolExecutor
 
-from comicapi.comicarchive import ComicArchive
+from comicapi.comicarchive import ComicArchive, load_archive_plugins
+from comicapi.comicinfoxml import ComicInfoXml
 
 from config import COMICS_BASE_DIR, PUID, PGID
 from metadata.get_comic_metadata import get_comic_metadata
@@ -19,10 +22,41 @@ from metadata.tag_cbz_file import tag_cbz_file
 from util import ensure_cbz
 import logging
 
+# Plugin loading fills a global list and isn't thread-safe: do it once, before any precheck thread.
+load_archive_plugins()
+
+PRECHECK_WORKERS = 8
+_PAGE_EXTS = (".jpg", ".jpeg", ".png", ".gif", ".webp", ".bmp")
+
+
+def _zip_has_metadata(path: str) -> bool | None:
+    """has_metadata for a plain readable zip, opened once; mirrors comicapi 3.2.0. None = let comicapi decide."""
+    try:
+        with open(path, "rb") as fp:
+            if fp.read(4) != b"PK\x03\x04":
+                return None
+            with zipfile.ZipFile(fp) as zf:
+                names = [i.filename for i in zf.infolist() if not i.is_dir()]
+                # comicapi looks for a RAR signature in the first 2 MB before it tries zip
+                if any(n.lower().endswith((".rar", ".cbr")) for n in names):
+                    return None
+                if not any(os.path.splitext(n)[1].casefold() in _PAGE_EXTS and os.path.basename(n)[0] != "."
+                           for n in names):
+                    return False
+                if "ComicInfo.xml" not in names:
+                    return False
+                raw = zf.read("ComicInfo.xml")
+    except Exception:
+        return None
+    # parsed outside the try: a parse error propagates, as it does through comicapi
+    return bool(raw) and bool(ComicInfoXml().metadata_from_string(raw).series)
+
 
 def has_metadata(cbz_path: str) -> bool:
-    meta = ComicArchive(cbz_path).read_metadata(1)
-    return bool(meta.series)
+    found = _zip_has_metadata(cbz_path)
+    if found is None:
+        found = bool(ComicArchive(cbz_path).read_metadata(1).series)
+    return found
 
 
 def _issue_number(filename: str) -> str | None:
@@ -60,35 +94,44 @@ def expected_filename(entry: tuple, issue_number: str, ext: str) -> str:
 def retag_directory(entry: tuple, directory: str, force: bool = False, dry_run: bool = False) -> tuple[int, int]:
     """Tag CBZ files in a directory. Returns (tagged, skipped)."""
     tagged = skipped = 0
+    filenames = [f for f in sorted(os.listdir(directory)) if f.lower().endswith((".cbz", ".cbr"))]
 
-    for filename in sorted(os.listdir(directory)):
-        if not filename.lower().endswith((".cbz", ".cbr")):
-            continue
+    # Prechecks only read, so they run ahead in threads (slow NFS). Not with a .cbr around: converting it
+    # can overwrite a sibling .cbz between that file's check and its use.
+    pool = ThreadPoolExecutor(PRECHECK_WORKERS)
+    checks = {}
+    try:
+        if not force and not any(f.lower().endswith(".cbr") for f in filenames):
+            checks = {f: pool.submit(has_metadata, os.path.join(directory, f))
+                      for f in filenames if _issue_number(f)}
 
-        issue_number = _issue_number(filename)
-        if not issue_number:
-            logging.warning(f"Could not parse issue number from: {filename}")
-            continue
+        for filename in filenames:
+            issue_number = _issue_number(filename)
+            if not issue_number:
+                logging.warning(f"Could not parse issue number from: {filename}")
+                continue
 
-        cbz_path = os.path.join(directory, filename)
+            cbz_path = os.path.join(directory, filename)
 
-        if not force and has_metadata(cbz_path):
-            skipped += 1
-            continue
+            if not force and (checks[filename].result() if filename in checks else has_metadata(cbz_path)):
+                skipped += 1
+                continue
 
-        if dry_run:
-            logging.info(f"[DRY RUN] Would tag: {cbz_path}")
-            tagged += 1
-            continue
+            if dry_run:
+                logging.info(f"[DRY RUN] Would tag: {cbz_path}")
+                tagged += 1
+                continue
 
-        metadata = get_comic_metadata(entry, issue_number)
-        if metadata:
-            cbz_path = ensure_cbz(cbz_path)  # convert .cbr first — CIX can't be written into RAR
-            tag_cbz_file(cbz_path, metadata)
-            os.chown(cbz_path, PUID, PGID)
-            tagged += 1
-        else:
-            logging.warning(f"No metadata found for {filename}")
+            metadata = get_comic_metadata(entry, issue_number)
+            if metadata:
+                cbz_path = ensure_cbz(cbz_path)  # convert .cbr first — CIX can't be written into RAR
+                tag_cbz_file(cbz_path, metadata)
+                os.chown(cbz_path, PUID, PGID)
+                tagged += 1
+            else:
+                logging.warning(f"No metadata found for {filename}")
+    finally:
+        pool.shutdown(cancel_futures=True)
 
     return tagged, skipped
 
