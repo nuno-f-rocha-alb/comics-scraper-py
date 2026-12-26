@@ -775,3 +775,17 @@ Known limits: a digital Infinite-Comic chapter post titled like a print issue (`
 main file + variant-cover archives is now refused (it used to install a broken nested cbz) — import it by hand. Wrong files already in the library are not
 auto-detected: delete them on the series page and import/redownload.
 Gate: 312 pytest (+14: red repro range-vs-#1, collection table, pack zip refused, worker leaves nothing behind); /code-review high: 1 nit, 1 pre-existing.
+
+## §43 — Faster scan and reading lists; a comic is never deleted before its replacement is complete
+
+**Speed** (`specs/perf-scan-reading-lists.md`): the scan opened each comic several times through comicapi and waited on NFS one file at a time;
+`has_metadata` now opens a plain zip once (comicapi still decides the odd cases) and a folder's checks run in 8 threads (not when it holds a `.cbr`,
+whose conversion can overwrite a sibling). Reading lists did the series lookup, folder listing and monitored query once per item; now once per series
+per request. Production server, warm median: list index 376 → 49 ms, list detail 377 → 33 ms, scan of 952 files 11.0 → 1.9 s (cold cache 23 → 6.8 s).
+Listing reading-list folders in threads was tried and dropped (no gain).
+**Atomic writes** (`specs/atomic-comic-write.md`): comicapi's zip rebuild unlinks the original before moving its temp file in; a 94 MB orphan
+`tmpicilq8m7` in the library looks like one such failure. ComicInfo, MetronInfo and cbr→cbz now build the new file beside the comic and `os.replace`
+it in. Cost: one extra full copy per write (not measured over NFS, noticeable on a `--force` retag).
+Known limits: a file replaced mid-scan can be judged on its old content; a hard kill leaves a `.rewrite-*` folder; comics already at mode 0600 stay
+so; `process_downloaded_comic` still removes a same-named staging `.cbz` after a failed conversion; the orphan is still on the server.
+Gate: 361 pytest on merged main; /code-review medium on both branches: 2 nits.
