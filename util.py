@@ -5,6 +5,7 @@ import re
 from decimal import Decimal, InvalidOperation
 from urllib.parse import urlparse
 from config import *
+from metadata.atomic_write import atomic_write
 
 
 def norm_issue_number(n) -> str:
@@ -63,8 +64,10 @@ def convert_cbr_to_cbz(cbr_path):
     cbz_path = os.path.splitext(cbr_path)[0] + ".cbz"
     written = 0
     failed = 0
-    with rarfile.RarFile(cbr_path) as rar:
-        with zipfile.ZipFile(cbz_path, "w") as cbz:
+
+    def write(tmp):
+        nonlocal written, failed
+        with rarfile.RarFile(cbr_path) as rar, zipfile.ZipFile(tmp, "w") as cbz:
             for file_info in rar.infolist():
                 # Directory entries carry no data — rar.open() on them raises
                 # "Directory does not have any data". They're implied by the file
@@ -81,11 +84,12 @@ def convert_cbr_to_cbz(cbr_path):
                     logging.error(f"Error converting {cbr_path} to {cbz_path}: {e}")
                     failed += 1
                     continue
-    # Only delete the source CBR on a fully clean conversion. A partial one
-    # (any entry failed) keeps the original — deleting it would lose the pages
-    # that didn't make it into the CBZ. (Empty zips are ~22 bytes, so we count
-    # writes, not file size.)
-    if written > 0 and failed == 0 and os.path.exists(cbz_path):
+        # A partial one (any entry failed) is discarded: it would be missing pages.
+        # (Empty zips are ~22 bytes, so we count writes, not file size.)
+        return written > 0 and failed == 0
+
+    # Only delete the source CBR on a fully clean conversion.
+    if atomic_write(cbz_path, write):
         os.remove(cbr_path)
         logging.info(f"Converted {cbr_path} to {cbz_path}.")
     else:

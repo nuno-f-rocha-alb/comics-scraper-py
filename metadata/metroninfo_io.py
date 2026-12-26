@@ -9,12 +9,13 @@ import logging
 import os
 import re
 import shutil
-import tempfile
 import threading
 import xml.etree.ElementTree as ET
 import zipfile
 
 import xmlschema
+
+from metadata.atomic_write import atomic_write
 
 log = logging.getLogger(__name__)
 
@@ -108,25 +109,24 @@ def _install(cbz_path: str, xml: bytes | None) -> None:
     """Add MetronInfo.xml to the zip; replace it (zip rewrite) if already there; xml=None removes it."""
     with zipfile.ZipFile(cbz_path) as z:
         present = any(i.filename == NAME for i in z.infolist())
-    if not present:
-        if xml is not None:
-            with zipfile.ZipFile(cbz_path, "a", zipfile.ZIP_DEFLATED) as z:
-                z.writestr(NAME, xml)
+    if not present and xml is None:
         return
-    fd, tmp = tempfile.mkstemp(dir=os.path.dirname(cbz_path) or ".", suffix=".tmp")
-    os.close(fd)
-    try:
-        with zipfile.ZipFile(cbz_path) as src, zipfile.ZipFile(tmp, "w") as dst:
-            for item in src.infolist():
-                if item.filename != NAME:
-                    dst.writestr(item, src.read(item.filename), compress_type=item.compress_type)
-            if xml is not None:
-                dst.writestr(NAME, xml, compress_type=zipfile.ZIP_DEFLATED)
-        shutil.copymode(cbz_path, tmp)
-        os.replace(tmp, cbz_path)
-    finally:
-        if os.path.exists(tmp):
-            os.remove(tmp)
+
+    def write(tmp):
+        if not present:
+            shutil.copyfile(cbz_path, tmp)
+            with zipfile.ZipFile(tmp, "a", zipfile.ZIP_DEFLATED) as z:
+                z.writestr(NAME, xml)
+        else:
+            with zipfile.ZipFile(cbz_path) as src, zipfile.ZipFile(tmp, "w") as dst:
+                for item in src.infolist():
+                    if item.filename != NAME:
+                        dst.writestr(item, src.read(item.filename), compress_type=item.compress_type)
+                if xml is not None:
+                    dst.writestr(NAME, xml, compress_type=zipfile.ZIP_DEFLATED)
+        return True
+
+    atomic_write(cbz_path, write)
 
 
 def write_metroninfo(cbz_path: str, metadata: dict) -> bool:
