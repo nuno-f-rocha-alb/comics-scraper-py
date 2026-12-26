@@ -2541,9 +2541,26 @@ def _start_reading_list_link(rl_id: int | None = None) -> None:
     threading.Thread(target=_rl_link_worker, args=(rl_id,), daemon=True, name="rl-link").start()
 
 
-def _reading_list_dict(rl: ReadingList, db: Session) -> dict:
-    items = db.query(ReadingListItem).filter(ReadingListItem.reading_list_id == rl.id).all()
-    owned = sum(1 for it in items if _item_status(it, db) == "owned")
+def _reading_list_rows(rl: ReadingList, db: Session, cache: dict) -> list[tuple[ReadingListItem, str]]:
+    """A list's items in reading order, each with its status. `cache` lives for one
+    request, so each series is looked up, listed and queried only once."""
+    items = (
+        db.query(ReadingListItem)
+        .filter(ReadingListItem.reading_list_id == rl.id)
+        .order_by(ReadingListItem.order)
+        .all()
+    )
+    new = {it.series_id for it in items if it.series_id} - cache.keys()
+    if new:
+        cache.update(dict.fromkeys(new))  # None = no such series row
+        for s in db.query(Series).filter(Series.id.in_(new)).all():
+            cache[s.id] = _local_issue_numbers(s)
+    return [(it, _item_status(it, db, cache)) for it in items]
+
+
+def _reading_list_dict(rl: ReadingList, db: Session, rows: list | None = None) -> dict:
+    if rows is None:
+        rows = _reading_list_rows(rl, db, {})
     return {
         "id": rl.id,
         "metron_id": rl.metron_id,
@@ -2554,36 +2571,24 @@ def _reading_list_dict(rl: ReadingList, db: Session) -> dict:
         "average_rating": rl.average_rating,
         "num_items": rl.num_items,
         "monitored_issue_types": _deserialize_monitor_types(rl.monitored_issue_types),
-        "owned": owned,
-        "total": len(items),
-        "unlinked": sum(1 for it in items if not it.series_id),
+        "owned": sum(1 for _, status in rows if status == "owned"),
+        "total": len(rows),
+        "unlinked": sum(1 for it, _ in rows if not it.series_id),
         "synced_at": rl.synced_at.isoformat() if rl.synced_at else None,
     }
 
 
-# series_id -> set of local issue numbers, memoised per request to avoid
-# re-scanning the same folder for every item in a list.
-def _item_status(it: ReadingListItem, db: Session, _local_cache: dict | None = None) -> str:
-    if not it.series_id:
-        return "untracked"
-    s = db.get(Series, it.series_id)
-    if not s:
+def _item_status(it: ReadingListItem, db: Session, cache: dict) -> str:
+    local = cache.get(it.series_id)  # filled by _reading_list_rows
+    if local is None:
         return "untracked"
     num = norm_issue_number(it.number)
-    local = (_local_cache or {}).get(it.series_id)
-    if local is None:
-        local = _local_issue_numbers(s)
-        if _local_cache is not None:
-            _local_cache[it.series_id] = local
     if num in local:
         return "owned"
-    mkey = ("monitored", it.series_id)  # memoised alongside the local sets
-    if _local_cache is not None and mkey in _local_cache:
-        regular = _local_cache[mkey]
-    else:
-        regular, _ = monitored_sets(db, it.series_id)  # None = monitor-all
-        if _local_cache is not None:
-            _local_cache[mkey] = regular
+    mkey = ("monitored", it.series_id)
+    if mkey not in cache:
+        cache[mkey] = monitored_sets(db, it.series_id)[0]  # None = monitor-all
+    regular = cache[mkey]
     return "monitored" if regular is None or num in regular else "missing"
 
 
@@ -2719,7 +2724,8 @@ def api_reading_list_add(payload: ReadingListAdd, db: Session = Depends(get_db))
 @app.get("/api/reading-lists")
 def api_reading_lists(db: Session = Depends(get_db)):
     lists = db.query(ReadingList).order_by(ReadingList.added_at.desc()).all()
-    return {"reading_lists": [_reading_list_dict(rl, db) for rl in lists]}
+    cache: dict = {}  # shared: lists often have series in common
+    return {"reading_lists": [_reading_list_dict(rl, db, _reading_list_rows(rl, db, cache)) for rl in lists]}
 
 
 @app.get("/api/reading-lists/{rl_id}")
@@ -2727,15 +2733,9 @@ def api_reading_list_detail(rl_id: int, db: Session = Depends(get_db)):
     rl = db.get(ReadingList, rl_id)
     if not rl:
         raise HTTPException(status_code=404)
-    items = (
-        db.query(ReadingListItem)
-        .filter(ReadingListItem.reading_list_id == rl.id)
-        .order_by(ReadingListItem.order)
-        .all()
-    )
-    local_cache: dict[int, set] = {}
+    rows = _reading_list_rows(rl, db, {})
     return {
-        **_reading_list_dict(rl, db),
+        **_reading_list_dict(rl, db, rows),
         "items": [
             {
                 "order": it.order,
@@ -2744,9 +2744,9 @@ def api_reading_list_detail(rl_id: int, db: Session = Depends(get_db)):
                 "number": it.number,
                 "cover_year": it.cover_year,
                 "series_id": it.series_id,
-                "status": _item_status(it, db, local_cache),
+                "status": status,
             }
-            for it in items
+            for it, status in rows
         ],
     }
 
