@@ -1,8 +1,11 @@
 """Read and write ComicInfo.xml inside CBZ files via comicapi."""
 import logging
+import shutil
 
 from comicapi.comicarchive import ComicArchive
 from comicapi.genericmetadata import GenericMetadata
+
+from metadata.atomic_write import atomic_write
 
 CREDIT_ROLES = ["Writer", "Penciller", "Inker", "Colorist", "Letterer", "CoverArtist"]
 EDITOR_FIELDS = [
@@ -43,6 +46,19 @@ def _credits_by_role(meta) -> dict:
     return out
 
 
+def write_cix(cbz_path: str, meta: GenericMetadata) -> bool:
+    """comicapi's ComicInfo.xml write, on a copy: it unlinks and appends to the file it edits."""
+    def write(tmp):
+        shutil.copyfile(cbz_path, tmp)
+        return ComicArchive(tmp).write_metadata(meta, 1)
+
+    try:
+        return atomic_write(cbz_path, write)
+    except OSError as exc:
+        logging.error("Could not rewrite %s: %s", cbz_path, exc)
+        return False
+
+
 def read_comicinfo(cbz_path: str) -> dict:
     """Read fields from ComicInfo.xml inside a CBZ. Empty dict if no metadata."""
     comic = ComicArchive(cbz_path)
@@ -76,7 +92,6 @@ def read_comicinfo(cbz_path: str) -> dict:
 
 def write_comicinfo(cbz_path: str, fields: dict) -> bool:
     """Build a GenericMetadata from form fields and write it to the CBZ."""
-    comic = ComicArchive(cbz_path)
     meta = GenericMetadata()
 
     meta.series = fields.get("Series", "") or ""
@@ -112,7 +127,7 @@ def write_comicinfo(cbz_path: str, fields: dict) -> bool:
                 stored_role = "Cover" if role == "CoverArtist" else role
                 meta.add_credit(person, stored_role, primary=False)
 
-    success = comic.write_metadata(meta, 1)
+    success = write_cix(cbz_path, meta)
     if success:
         logging.info("ComicInfo.xml updated: %s", cbz_path)
         # a manual edit makes the machine-written MetronInfo.xml stale (and Komga may prefer it)

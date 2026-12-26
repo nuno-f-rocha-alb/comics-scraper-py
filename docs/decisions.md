@@ -36,6 +36,10 @@
   `COMICVINE_API_KEY`). Every failure returns `None` + log (fallback must never break tagging). Simyan's own SQLite
   cache + 1 req/s · 200/h limiter live in `/app/cache/simyan` (`COMICVINE_CACHE_DIR`). The tuple's year is a *string*,
   Simyan's `start_year` an int — compare as strings. No proxy for ComicVine.
+- **Library rewrites are atomic** (`metadata/atomic_write.py`): ComicInfo, MetronInfo and cbr→cbz build the new file in a
+  hidden `.rewrite-*` folder beside the comic, fsync it and `os.replace` it in, keeping mode and owner. Never point
+  comicapi at a library file: its zip rebuild unlinks the original before moving its temp in (use `write_cix`). A hard
+  kill can leave the folder behind; nothing sweeps it.
 - **MetronInfo.xml** (`metadata/metroninfo_io.py`, called from `tag_cbz_file`) is written next to ComicInfo.xml,
   built with ElementTree and validated against the vendored official XSD v1.2 (`metadata/schemas/`). Best-effort:
   failure = log + ComicInfo only. No `darkseid` (pycountry conflict with comicapi 3.2.0). A manual metadata-editor save

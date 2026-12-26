@@ -1,12 +1,11 @@
 from datetime import datetime
-from comicapi.comicarchive import ComicArchive
 from comicapi.genericmetadata import GenericMetadata
 from config import *
+from metadata.comicinfo_io import write_cix
 from metadata.metroninfo_io import write_metroninfo
 
 
 def tag_cbz_file(cbz_path, metadata):
-    comic = ComicArchive(cbz_path)
     meta = GenericMetadata()
 
     meta.series = metadata.get("series_name", "")
@@ -35,7 +34,7 @@ def tag_cbz_file(cbz_path, metadata):
         f"Date: {getattr(meta, 'day', None)}-{getattr(meta, 'month', None)}-{getattr(meta, 'year', None)}"
     )
 
-    if comic.write_metadata(meta, 1):
+    if write_cix(cbz_path, meta):
         logging.info(f"Tagged {cbz_path} successfully.")
         write_metroninfo(cbz_path, metadata)  # best-effort, never raises
     else:
